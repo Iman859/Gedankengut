@@ -61,6 +61,57 @@ Fehler kommen als `{"fehler": "<code>", "meldung": "…", "wiederholen": true|fa
 | 504 | `zeitlimit` | ja | `claude` hat zu lange gebraucht |
 | 502 | `claude_fehler`, `antwort_ungueltig` | ja | `claude` hat einen Fehler gemeldet oder unpassend geantwortet |
 
+## Server
+
+Der Helfer läuft dauerhaft auf einer kleinen Linux-VM (Debian 13, z. B. Google Cloud e2-micro im Free Tier). Von außen ist er nur über [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) erreichbar. Funnel stellt eine öffentliche HTTPS-Adresse mit gültigem Zertifikat bereit. Das Zertifikat endet erst auf der VM. Die Firewall der VM bleibt geschlossen, und am Handy ist keine zusätzliche App nötig.
+
+```
+ App ──HTTPS──▶ Funnel-Relais ──▶ VM: tailscaled (TLS endet hier) ──▶ Helfer 127.0.0.1:8765 ──▶ claude
+```
+
+### Einrichtung (einmalig, als root)
+
+```sh
+# Systembenutzer ohne Login, Home für claude
+useradd --system --home-dir /var/lib/gedankengut --create-home --shell /usr/sbin/nologin gedankengut
+chmod 750 /var/lib/gedankengut
+
+# Claude Code für diesen Benutzer installieren (Installer vorher lesen)
+sudo -u gedankengut -H bash -c 'cd ~ && curl -fsSL https://claude.ai/install.sh | bash'
+
+# Code holen und testen
+git clone https://github.com/Iman859/Gedankengut.git /opt/gedankengut
+sudo -u gedankengut -H bash -c 'cd /opt/gedankengut && python3 -m unittest discover -s helfer'
+
+# Geheimnisse: nur root darf sie lesen
+install -d -m 700 /etc/gedankengut-helfer
+( umask 077; python3 -c 'import secrets; print("GEDANKENGUT_SCHLUESSEL=" + secrets.token_urlsafe(32))' \
+    > /etc/gedankengut-helfer/schluessel.env )
+# claude.env enthält eine Zeile CLAUDE_CODE_OAUTH_TOKEN=… (Token von „claude setup-token“,
+# gilt etwa ein Jahr; am besten auf einem Rechner mit Browser erzeugen und mit umask 077 ablegen)
+
+# Dienst einrichten und starten
+cp /opt/gedankengut/helfer/gedankengut-helfer.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now gedankengut-helfer
+
+# Öffentlich machen (Tailscale muss installiert und angemeldet sein)
+tailscale funnel --bg 8765
+```
+
+### Betrieb
+
+| Aufgabe | Befehl |
+|---|---|
+| Zustand | `systemctl status gedankengut-helfer` |
+| Protokoll (nur Metadaten) | `journalctl -u gedankengut-helfer` |
+| Funnel prüfen | `tailscale funnel status` |
+| Code aktualisieren | `cd /opt/gedankengut && git pull && systemctl restart gedankengut-helfer` |
+| … falls sich die Unit-Datei geändert hat | zusätzlich `cp helfer/gedankengut-helfer.service /etc/systemd/system/ && systemctl daemon-reload` |
+| Token erneuern (etwa jährlich) | neue Zeile in `/etc/gedankengut-helfer/claude.env`, dann `systemctl restart gedankengut-helfer` |
+
+Der Dienst läuft gehärtet (siehe Kommentare in [`gedankengut-helfer.service`](gedankengut-helfer.service)): Er darf nur in `/var/lib/gedankengut` schreiben und hat keine Sonderrechte.
+
 ## Tests
 
 ```sh

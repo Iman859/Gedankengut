@@ -1,0 +1,76 @@
+# systemd-Dienst für den Gedankengut-Helfer
+#
+# systemd ist der Dienst-Verwalter von Linux: Er startet Programme beim Hochfahren,
+# startet sie nach einem Absturz neu und sammelt ihre Ausgaben im Protokoll (journald).
+#
+# Installation (als root):
+#   cp /opt/gedankengut/helfer/gedankengut-helfer.service /etc/systemd/system/
+#   systemctl daemon-reload
+#   systemctl enable --now gedankengut-helfer
+#
+# Protokoll ansehen:   journalctl -u gedankengut-helfer
+# Zustand ansehen:     systemctl status gedankengut-helfer
+#
+# Voraussetzungen (siehe helfer/LIESMICH.md, Abschnitt „Server“):
+#   - Systembenutzer „gedankengut“ mit Home /var/lib/gedankengut
+#   - Claude Code für diesen Benutzer installiert (~/.local/bin/claude)
+#   - Code unter /opt/gedankengut (gehört root, für den Dienst nur lesbar)
+#   - Geheimnisse in /etc/gedankengut-helfer/ (Ordner 700, Dateien 600, gehören root):
+#       schluessel.env  →  GEDANKENGUT_SCHLUESSEL=…
+#       claude.env      →  CLAUDE_CODE_OAUTH_TOKEN=…   (von „claude setup-token“)
+
+[Unit]
+Description=Gedankengut-Helfer (Buch-Fassung über Claude Code)
+# Erst starten, wenn das Netzwerk steht (claude muss Anthropic erreichen).
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=gedankengut
+Group=gedankengut
+
+# Geheimnisse: systemd liest diese Dateien noch als root und gibt die Werte
+# als Umgebungsvariablen an den Dienst weiter. Der Dienst selbst kann die Dateien nicht lesen.
+EnvironmentFile=/etc/gedankengut-helfer/schluessel.env
+EnvironmentFile=/etc/gedankengut-helfer/claude.env
+
+# Nur lokal lauschen: Von außen ist der Helfer ausschließlich über
+# Tailscale Funnel erreichbar (öffentlich 443 → 127.0.0.1:8765).
+Environment=GEDANKENGUT_ADRESSE=127.0.0.1
+Environment=GEDANKENGUT_PORT=8765
+Environment=GEDANKENGUT_CLAUDE=/var/lib/gedankengut/.local/bin/claude
+Environment=HOME=/var/lib/gedankengut
+WorkingDirectory=/var/lib/gedankengut
+ExecStart=/usr/bin/python3 /opt/gedankengut/helfer/gedankengut_helfer.py
+
+# Nach einem Absturz nach 10 Sekunden neu starten.
+Restart=on-failure
+RestartSec=10
+
+# --- Härtung: Was der Dienst NICHT darf -------------------------------------
+# Keine zusätzlichen Rechte erlangen (z. B. über sudo oder setuid-Programme).
+NoNewPrivileges=yes
+# Eigener, leerer /tmp-Ordner, unsichtbar für andere Programme.
+PrivateTmp=yes
+# Das ganze System schreibgeschützt; schreiben darf er nur in sein Home
+# (claude speichert dort Einstellungen und aktualisiert sich selbst).
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gedankengut
+# Kein Zugriff auf /home, /root und /run/user.
+ProtectHome=yes
+# Kein Zugriff auf Geräte, Kernel-Einstellungen, Kernel-Module und Cgroups.
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+# Keine setuid-Dateien anlegen, keine Namensräume, keine Echtzeit-Priorität.
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# Keinerlei Linux-Sonderrechte (Capabilities).
+CapabilityBoundingSet=
+
+[Install]
+# Beim normalen Hochfahren automatisch starten.
+WantedBy=multi-user.target
