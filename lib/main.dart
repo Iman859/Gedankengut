@@ -34,6 +34,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:gedankengut/bildschirme/schreib_bildschirm.dart';
 import 'package:gedankengut/daten/datenbank.dart';
 import 'package:gedankengut/design/thema.dart';
+import 'package:gedankengut/ki/helfer_zugang.dart';
 
 /// Die Funktion `main()` ist der Startpunkt JEDES Dart-Programms.
 /// Wenn du die App auf dem Handy antippst, wird genau diese Funktion zuerst
@@ -62,8 +63,12 @@ Future<void> main() async {
   // Bildschirme weitergereicht, die sie brauchen.
   final datenbank = GedankengutDatenbank();
 
+  // Der verschlüsselte Speicher für Adresse und Schlüssel des Buch-Helfers
+  // (Android Keystore, siehe lib/ki/helfer_zugang.dart).
+  final zugangsSpeicher = SichererZugangsSpeicher();
+
   // `runApp` nimmt unser oberstes Widget und zeichnet es auf den Bildschirm.
-  runApp(GedankengutApp(datenbank: datenbank));
+  runApp(GedankengutApp(datenbank: datenbank, zugangsSpeicher: zugangsSpeicher));
 }
 
 /// Liefert die Lizenztexte der eingebauten Schriften an Flutters Lizenzliste.
@@ -92,10 +97,17 @@ class GedankengutApp extends StatelessWidget {
   /// `required this.datenbank` heißt: Eine Datenbank MUSS übergeben werden.
   /// `super.key` reicht einen optionalen „Schlüssel“ an Flutter weiter, mit dem
   /// Flutter Widgets intern auseinanderhalten kann.
-  const GedankengutApp({super.key, required this.datenbank});
+  const GedankengutApp({
+    super.key,
+    required this.datenbank,
+    this.zugangsSpeicher,
+  });
 
   /// Die Datenbank der App (wird an die Bildschirme weitergegeben).
   final GedankengutDatenbank datenbank;
+
+  /// Zugang zum Buch-Helfer (Adresse + Schlüssel, verschlüsselt gespeichert).
+  final ZugangsSpeicher? zugangsSpeicher;
 
   /// `build` beschreibt, WIE das Widget aussieht.
   /// Flutter ruft diese Methode automatisch auf, wann immer es das Widget
@@ -127,7 +139,10 @@ class GedankengutApp extends StatelessWidget {
 
       // `home` ist der erste Bildschirm, den man nach dem Start sieht:
       // direkt die Schreibseite – so ist die Hürde zum Schreiben minimal.
-      home: SchreibBildschirm(datenbank: datenbank),
+      home: SchreibBildschirm(
+        datenbank: datenbank,
+        zugangsSpeicher: zugangsSpeicher,
+      ),
     );
   }
 }

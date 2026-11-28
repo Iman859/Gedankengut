@@ -50,6 +50,7 @@ import '../design/leuchtlinien.dart';
 import '../design/neon_knopf.dart';
 import '../design/schriften.dart';
 import '../design/sternenhimmel.dart';
+import '../ki/helfer_zugang.dart';
 // Die Übersicht aller Einträge (wird über den Buch-Knopf oben links geöffnet).
 import 'eintraege_bildschirm.dart';
 // Der Fokus-Modus (hebt den aktuellen Satz hervor) und der Wortzähler.
@@ -76,10 +77,18 @@ enum SpeicherStatus {
 /// sie selbst zu erzeugen. Vorteil: In Tests können wir eine Test-Datenbank
 /// hineingeben.
 class SchreibBildschirm extends StatefulWidget {
-  const SchreibBildschirm({super.key, required this.datenbank});
+  const SchreibBildschirm({
+    super.key,
+    required this.datenbank,
+    this.zugangsSpeicher,
+  });
 
   /// Die Datenbank, in der die Einträge gespeichert werden.
   final GedankengutDatenbank datenbank;
+
+  /// Zugang zum Buch-Helfer – wird an die Übersicht weitergereicht
+  /// (dort sitzt das Zahnrad). `null` in Tests ohne Buch-Helfer.
+  final ZugangsSpeicher? zugangsSpeicher;
 
   /// Wie lange nach dem letzten Tastendruck gewartet wird, bevor gespeichert
   /// wird. So speichern wir nicht bei JEDEM Buchstaben, sondern erst, wenn
@@ -322,7 +331,10 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
     // wenn einfach mit dem Zurück-Pfeil geschlossen wurde.
     final gewaehlteId = await Navigator.of(context).push<int>(
       MaterialPageRoute(
-        builder: (_) => EintraegeBildschirm(datenbank: widget.datenbank),
+        builder: (_) => EintraegeBildschirm(
+          datenbank: widget.datenbank,
+          zugangsSpeicher: widget.zugangsSpeicher,
+        ),
       ),
     );
     if (!mounted) return;

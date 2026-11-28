@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dasselbe ab Android 12 (Cloud-Sicherung und Geräte-Umzug): den
+     verschlüsselten Speicher des Buch-Helfers ausnehmen, alles andere wie bisher. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

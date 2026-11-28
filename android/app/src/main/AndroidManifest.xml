@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Internet: nur für den Buch-Helfer (Buch-Fassung per HTTPS). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Gedankengut"
+        android:fullBackupContent="@xml/sicherung_regeln"
+        android:dataExtractionRules="@xml/datenextraktion_regeln"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

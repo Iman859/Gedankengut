@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android-Datensicherung bis Android 11: alles wie bisher sichern, AUSSER den
+     verschlüsselten Speicher für Adresse/Schlüssel des Buch-Helfers
+     (flutter_secure_storage legt ihn in den SharedPreferences ab). Sein
+     Schlüssel liegt im Android Keystore und wird nicht mitgesichert – nach
+     einer Wiederherstellung wäre er unlesbar und würde Fehler auslösen.
+     Die App nutzt sonst keine SharedPreferences. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>

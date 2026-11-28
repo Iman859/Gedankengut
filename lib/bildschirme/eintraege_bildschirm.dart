@@ -27,6 +27,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../daten/datenbank.dart';
+import '../ki/helfer_zugang.dart';
 import '../design/farben.dart';
 import '../design/leuchtlinien.dart';
 import '../design/neon_knopf.dart';
@@ -34,6 +35,8 @@ import '../design/punktraster.dart';
 import '../design/schriften.dart';
 // Die Buchseite (wird über „Als Buch lesen“ geöffnet).
 import 'buch_bildschirm.dart';
+// Verbindung zum Buch-Helfer (Zahnrad oben rechts).
+import 'helfer_bildschirm.dart';
 
 // -----------------------------------------------------------------------------
 // HILFSFUNKTIONEN (rein rechnerisch, ohne Oberfläche – daher leicht testbar)
@@ -90,10 +93,18 @@ String uebersichtUntertitel(List<Eintrag> eintraege) {
 /// Die Übersicht – ein StatefulWidget, weil sie sich ein paar Dinge merken
 /// muss (den Stream und frisch weggewischte Einträge, siehe unten).
 class EintraegeBildschirm extends StatefulWidget {
-  const EintraegeBildschirm({super.key, required this.datenbank});
+  const EintraegeBildschirm({
+    super.key,
+    required this.datenbank,
+    this.zugangsSpeicher,
+  });
 
   /// Die Datenbank, aus der die Einträge gelesen werden.
   final GedankengutDatenbank datenbank;
+
+  /// Wo Adresse und Schlüssel des Buch-Helfers liegen. Ist er `null`
+  /// (z. B. in manchen Tests), wird das Zahnrad nicht angezeigt.
+  final ZugangsSpeicher? zugangsSpeicher;
 
   /// Text, der erscheint, wenn es noch keine Einträge gibt.
   static const String leerText =
@@ -175,14 +186,30 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Der Zurück-Knopf bleibt beim Scrollen oben stehen.
+                // Die Kopfzeile bleibt beim Scrollen oben stehen:
+                // links „Zurück“, rechts das Zahnrad für den Buch-Helfer.
                 Padding(
                   padding: const EdgeInsets.fromLTRB(34, 12, 16, 4),
-                  child: NeonKnopf(
-                    symbol: Icons.chevron_left,
-                    hinweis: 'Zurück',
-                    // `pop()` ohne Ergebnis = einfach zurück zur Schreibseite.
-                    beiDruck: () => Navigator.of(context).pop(),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      NeonKnopf(
+                        symbol: Icons.chevron_left,
+                        hinweis: 'Zurück',
+                        // `pop()` ohne Ergebnis = einfach zurück zur Schreibseite.
+                        beiDruck: () => Navigator.of(context).pop(),
+                      ),
+                      if (widget.zugangsSpeicher case final speicher?)
+                        NeonKnopf(
+                          symbol: Icons.settings_outlined,
+                          hinweis: 'Buch-Helfer',
+                          beiDruck: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => HelferBildschirm(speicher: speicher),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 Expanded(
