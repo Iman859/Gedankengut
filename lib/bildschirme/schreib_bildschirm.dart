@@ -15,6 +15,9 @@
 //   5. Knopf „＋“: aktuellen Eintrag speichern und neue Seite beginnen.
 //   6. Buch-Knopf oben links: Übersicht aller Einträge öffnen. Tippst du dort
 //      einen Eintrag an, wird er hier zum Weiterschreiben geöffnet.
+//   7. Buch-Werkstatt (4d-2): Verlässt du eine Seite (＋, Übersicht, App zu),
+//      bekommt der Eintrag im Hintergrund seine Buch-Fassung. Den Eintrag, an
+//      dem du gerade schreibst, lässt die Werkstatt so lange aus.
 //
 // AUSSEHEN (Design „Neon-Eleganz“, Phase 2b):
 //   Sternenhimmel im Hintergrund, leuchtende Buchrücken-Linie links,
@@ -50,7 +53,7 @@ import '../design/leuchtlinien.dart';
 import '../design/neon_knopf.dart';
 import '../design/schriften.dart';
 import '../design/sternenhimmel.dart';
-import '../ki/helfer_zugang.dart';
+import '../ki/buch_werkstatt.dart';
 // Die Übersicht aller Einträge (wird über den Buch-Knopf oben links geöffnet).
 import 'eintraege_bildschirm.dart';
 // Der Fokus-Modus (hebt den aktuellen Satz hervor) und der Wortzähler.
@@ -80,15 +83,16 @@ class SchreibBildschirm extends StatefulWidget {
   const SchreibBildschirm({
     super.key,
     required this.datenbank,
-    this.zugangsSpeicher,
+    this.werkstatt,
   });
 
   /// Die Datenbank, in der die Einträge gespeichert werden.
   final GedankengutDatenbank datenbank;
 
-  /// Zugang zum Buch-Helfer – wird an die Übersicht weitergereicht
-  /// (dort sitzt das Zahnrad). `null` in Tests ohne Buch-Helfer.
-  final ZugangsSpeicher? zugangsSpeicher;
+  /// Die Buch-Werkstatt (erstellt die Buch-Fassungen). Die Schreibseite stößt
+  /// sie an, sobald du eine Seite verlässt, und sagt ihr, an welchem Eintrag
+  /// du gerade schreibst (der wartet dann). `null` in Tests ohne Buch-Helfer.
+  final BuchWerkstatt? werkstatt;
 
   /// Wie lange nach dem letzten Tastendruck gewartet wird, bevor gespeichert
   /// wird. So speichern wir nicht bei JEDEM Buchstaben, sondern erst, wenn
@@ -156,6 +160,10 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
   /// → doppelter Eintrag. `Future.value()` ist ein bereits erledigter Start.
   Future<void> _speicherWarteschlange = Future.value();
 
+  /// Ist die Schreibseite gerade „aktiv“ (sichtbar und vorne)? `false`, solange
+  /// die Übersicht darüber liegt oder die App im Hintergrund ist.
+  bool _seiteAktiv = true;
+
   // ---------------------------------------------------------------------------
   // LEBENSZYKLUS DES BILDSCHIRMS
   // ---------------------------------------------------------------------------
@@ -168,8 +176,9 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
 
     _lebenszyklus = AppLifecycleListener(
       // `onHide`: Die App verschwindet vom Bildschirm (Home-Taste, App-Wechsel,
-      // Bildschirm aus). → Sofort speichern, damit nichts verloren geht.
-      onHide: _sofortSpeichern,
+      // Bildschirm aus). → Sofort speichern, damit nichts verloren geht, und
+      // die Seite gilt als verlassen (→ Buch-Werkstatt).
+      onHide: _beiVerstecken,
       // `onResume`: Die App ist wieder im Vordergrund.
       onResume: _beiRueckkehr,
     );
@@ -208,6 +217,10 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
 
     // Tastatur öffnen. `requestFocus` aktiviert das Eingabefeld.
     _fokus.requestFocus();
+
+    // App-Start: Die Werkstatt holt alles nach, was noch fehlt (außer dem
+    // Eintrag, an dem du gerade weiterschreibst).
+    widget.werkstatt?.anstossen();
   }
 
   /// Zeigt einen vorhandenen [eintrag] auf der Schreibseite an, sodass du
@@ -226,6 +239,34 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       );
       _status = SpeicherStatus.gespeichert;
     });
+    _werkstattMelden();
+  }
+
+  // ---------------------------------------------------------------------------
+  // BUCH-WERKSTATT
+  // ---------------------------------------------------------------------------
+
+  /// Sagt der Werkstatt, an welchem Eintrag du gerade schreibst – der wird
+  /// übersprungen, bis du die Seite verlässt.
+  void _werkstattMelden() {
+    final werkstatt = widget.werkstatt;
+    if (werkstatt != null && _seiteAktiv) werkstatt.inBearbeitung = _eintragId;
+  }
+
+  /// Die Seite wird verlassen (Neue Seite, Übersicht, App im Hintergrund):
+  /// Jetzt darf auch der zuletzt bearbeitete Eintrag in die Werkstatt.
+  void _seiteVerlassen() {
+    final werkstatt = widget.werkstatt;
+    if (werkstatt == null) return;
+    werkstatt.inBearbeitung = null;
+    werkstatt.anstossen();
+  }
+
+  /// App verschwindet vom Bildschirm: erst sichern, dann Werkstatt anstoßen.
+  Future<void> _beiVerstecken() async {
+    _seiteAktiv = false;
+    await _sofortSpeichern();
+    _seiteVerlassen();
   }
 
   // ---------------------------------------------------------------------------
@@ -274,6 +315,7 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
 
     _eintragId = id;
     _gespeicherterText = text;
+    _werkstattMelden(); // z. B. neue id beim ersten Speichern einer neuen Seite
 
     if (!mounted) return;
     setState(() {
@@ -292,6 +334,7 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
 
     if (!mounted) return;
     _seiteZuruecksetzen();
+    _seiteVerlassen(); // der fertige Eintrag kommt in die Werkstatt
   }
 
   /// Leert die Seite OHNE vorher zu speichern. Nur direkt verwenden, wenn
@@ -304,6 +347,7 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       _textController.clear();
       _status = SpeicherStatus.keiner;
     });
+    _werkstattMelden();
     _fokus.requestFocus();
   }
 
@@ -325,6 +369,10 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
     // bevor wir `context` benutzen.
     if (!mounted) return;
 
+    // Die Schreibseite wird verlassen → Werkstatt darf auch diesen Eintrag.
+    _seiteAktiv = false;
+    _seiteVerlassen();
+
     // `Navigator.push` legt die Übersicht oben auf den Bildschirm-Stapel.
     // `MaterialPageRoute` sorgt für die typische Übergangsanimation.
     // `<int>` = wir erwarten als Ergebnis eine Zahl (die id) – oder `null`,
@@ -333,11 +381,13 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       MaterialPageRoute(
         builder: (_) => EintraegeBildschirm(
           datenbank: widget.datenbank,
-          zugangsSpeicher: widget.zugangsSpeicher,
+          werkstatt: widget.werkstatt,
         ),
       ),
     );
     if (!mounted) return;
+    _seiteAktiv = true;
+    _werkstattMelden(); // wieder auf der Schreibseite
 
     // Fall 3: Ein Eintrag wurde angetippt → laden und anzeigen.
     if (gewaehlteId != null) {
@@ -363,15 +413,21 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
   /// Fragt die Datenbank, ob der zuletzt bearbeitete Eintrag noch im
   /// 15-Minuten-Fenster liegt. Wenn nicht → neue Seite.
   Future<void> _beiRueckkehr() async {
-    // Ist die Seite ohnehin leer und ungespeichert, ist nichts zu tun.
-    if (_eintragId == null) return;
+    _seiteAktiv = true;
 
-    await _speicherWarteschlange; // laufende Speichervorgänge abwarten
-    final weiterschreiben = await widget.datenbank.eintragZumWeiterschreiben();
-
-    if (weiterschreiben?.id != _eintragId) {
-      await _neueSeite();
+    // Ist die Seite nicht leer: noch im 15-Minuten-Fenster?
+    if (_eintragId != null) {
+      await _speicherWarteschlange; // laufende Speichervorgänge abwarten
+      final weiterschreiben = await widget.datenbank.eintragZumWeiterschreiben();
+      if (weiterschreiben?.id != _eintragId) {
+        await _neueSeite();
+      }
     }
+
+    // Der Werkstatt sagen, woran du jetzt schreibst, und sie nachholen lassen,
+    // was beim Schließen evtl. nicht mehr fertig wurde.
+    _werkstattMelden();
+    widget.werkstatt?.anstossen();
   }
 
   // ---------------------------------------------------------------------------

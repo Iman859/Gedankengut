@@ -27,7 +27,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../daten/datenbank.dart';
-import '../ki/helfer_zugang.dart';
+import '../ki/buch_werkstatt.dart';
 import '../design/farben.dart';
 import '../design/leuchtlinien.dart';
 import '../design/neon_knopf.dart';
@@ -96,15 +96,15 @@ class EintraegeBildschirm extends StatefulWidget {
   const EintraegeBildschirm({
     super.key,
     required this.datenbank,
-    this.zugangsSpeicher,
+    this.werkstatt,
   });
 
   /// Die Datenbank, aus der die Einträge gelesen werden.
   final GedankengutDatenbank datenbank;
 
-  /// Wo Adresse und Schlüssel des Buch-Helfers liegen. Ist er `null`
-  /// (z. B. in manchen Tests), wird das Zahnrad nicht angezeigt.
-  final ZugangsSpeicher? zugangsSpeicher;
+  /// Die Buch-Werkstatt (kennt auch Adresse und Schlüssel des Buch-Helfers).
+  /// Ist sie `null` (z. B. in manchen Tests), wird das Zahnrad nicht angezeigt.
+  final BuchWerkstatt? werkstatt;
 
   /// Text, der erscheint, wenn es noch keine Einträge gibt.
   static const String leerText =
@@ -199,13 +199,18 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
                         // `pop()` ohne Ergebnis = einfach zurück zur Schreibseite.
                         beiDruck: () => Navigator.of(context).pop(),
                       ),
-                      if (widget.zugangsSpeicher case final speicher?)
+                      if (widget.werkstatt case final werkstatt?)
                         NeonKnopf(
                           symbol: Icons.settings_outlined,
                           hinweis: 'Buch-Helfer',
                           beiDruck: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => HelferBildschirm(speicher: speicher),
+                              builder: (_) => HelferBildschirm(
+                                speicher: werkstatt.zugangsSpeicher,
+                                // Neuer Zugang → Werkstatt vergisst alte
+                                // Probleme und legt sofort los.
+                                beiGespeichert: werkstatt.zugangGeaendert,
+                              ),
                             ),
                           ),
                         ),

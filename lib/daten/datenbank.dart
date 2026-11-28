@@ -90,6 +90,13 @@ class Eintraege extends Table {
   /// Wann die Buch-Fassung erstellt wurde. Ist die Rohfassung danach noch
   /// geändert worden (`geaendertAm` später), ist die Buch-Fassung veraltet.
   DateTimeColumn get buchFassungAm => dateTime().nullable()();
+
+  // --- NEU in Datenbank-Version 3 -------------------------------------------
+
+  /// Hinweis des Buch-Helfers zur Buch-Fassung, z. B. „Tastatur-Kauderwelsch
+  /// am Anfang weggelassen“. Meist leer (`null`). Gehört immer zur aktuellen
+  /// Buch-Fassung und wird mit ihr zusammen ersetzt.
+  TextColumn get buchHinweis => text().nullable()();
 }
 
 // -----------------------------------------------------------------------------
@@ -162,12 +169,13 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
   ///   1 = Einträge (id, inhalt, erstelltAm, geaendertAm)
   ///   2 = + Kapitel-Tabelle, + titel / kapitelId / buchFassung /
   ///       buchFassungAm in den Einträgen
+  ///   3 = + buchHinweis in den Einträgen (Hinweis des Buch-Helfers)
   ///
   /// Bei jeder Änderung am Aufbau wird diese Zahl erhöht und unten in
   /// [migration] beschrieben, wie eine ältere Datenbank umgebaut wird –
   /// damit deine bisherigen Einträge beim Update erhalten bleiben.
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   /// Die „Migration“: beschreibt, wie die Datenbank angelegt bzw. von einer
   /// älteren Version auf die aktuelle umgebaut wird.
@@ -195,6 +203,11 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
             await m.addColumn(schema.eintraege, schema.eintraege.kapitelId);
             await m.addColumn(schema.eintraege, schema.eintraege.buchFassung);
             await m.addColumn(schema.eintraege, schema.eintraege.buchFassungAm);
+          },
+          // Version 2 → 3: eine neue, optionale Spalte für den Hinweis des
+          // Buch-Helfers. Bestehende Einträge bleiben unverändert (Feld leer).
+          from2To3: (m, schema) async {
+            await m.addColumn(schema.eintraege, schema.eintraege.buchHinweis);
           },
         ),
         beforeOpen: (details) async {
@@ -366,8 +379,9 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
     );
   }
 
-  /// Speichert die Buch-Fassung eines Eintrags (später: Ergebnis der KI)
-  /// und merkt sich den Zeitpunkt. `null` entfernt die Buch-Fassung wieder.
+  /// Speichert die Buch-Fassung eines Eintrags und merkt sich den Zeitpunkt.
+  /// `null` entfernt die Buch-Fassung wieder. Ein evtl. vorhandener Hinweis
+  /// des Buch-Helfers gehört zur alten Fassung und wird dabei immer entfernt.
   Future<void> buchFassungSpeichern(int id, String? buchFassung) async {
     final sauber = buchFassung?.trim();
     final vorhanden = sauber != null && sauber.isNotEmpty;
@@ -375,8 +389,96 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
       EintraegeCompanion(
         buchFassung: Value(vorhanden ? sauber : null),
         buchFassungAm: Value(vorhanden ? _uhr() : null),
+        buchHinweis: const Value(null),
       ),
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // FÜR DIE BUCH-WERKSTATT (NEU in 4d-2)
+  // ---------------------------------------------------------------------------
+
+  /// Alle Einträge, die (noch) keine aktuelle Buch-Fassung haben: entweder gar
+  /// keine, oder die Rohfassung wurde danach noch geändert (veraltet).
+  /// Älteste zuerst – so entsteht das Buch in der richtigen Reihenfolge.
+  Future<List<Eintrag>> eintraegeOhneAktuelleBuchFassung() {
+    return (select(eintraege)
+          ..where(
+            // `|` = „oder“. `isBiggerThan` vergleicht zwei Spalten derselben Zeile.
+            (t) => t.buchFassung.isNull() | t.geaendertAm.isBiggerThan(t.buchFassungAm),
+          )
+          ..orderBy([
+            (t) => OrderingTerm(expression: t.erstelltAm),
+            (t) => OrderingTerm(expression: t.id),
+          ]))
+        .get();
+  }
+
+  /// Alle Kapitel in Buch-Reihenfolge – einmalig (ohne Stream).
+  Future<List<Kapitel>> alleKapitel() {
+    return (select(kapitelTabelle)
+          ..orderBy([
+            (k) => OrderingTerm(expression: k.erstelltAm),
+            (k) => OrderingTerm(expression: k.id),
+          ]))
+        .get();
+  }
+
+  /// Übernimmt das Ergebnis des Buch-Helfers für einen Eintrag.
+  ///
+  /// [gesendeterInhalt] ist der Rohtext, der an den Helfer geschickt wurde.
+  /// Hat sich der Eintrag inzwischen geändert (du hast weitergeschrieben) oder
+  /// wurde er gelöscht, wird NICHTS gespeichert und `false` zurückgegeben –
+  /// sonst stünde eine Buch-Fassung zu einem Text, den es so nicht mehr gibt.
+  /// Die Werkstatt schickt den neuen Stand dann später noch einmal.
+  ///
+  /// Gespeichert werden immer Buch-Fassung, Zeitpunkt und Hinweis.
+  /// Titel und Kapitel werden NUR gesetzt, wenn der Eintrag noch keine hat –
+  /// so überschreibt eine neue Fassung nie, was schon da ist (bzw. was du
+  /// später selbst gewählt hast). Das Kapitel wird über seinen Namen gefunden
+  /// (ohne Unterschied zwischen Groß- und Kleinschreibung) oder neu angelegt.
+  ///
+  /// Die Rohfassung (`inhalt`) und `geaendertAm` bleiben IMMER unberührt.
+  Future<bool> buchErgebnisUebernehmen({
+    required int id,
+    required String gesendeterInhalt,
+    required String buchFassung,
+    required String hinweis,
+    required String titel,
+    required String kapitelName,
+  }) {
+    // `transaction`: Lesen, Prüfen und Schreiben passieren als Einheit –
+    // dazwischen kann kein Speichervorgang der Schreibseite „hineinrutschen“.
+    return transaction(() async {
+      final eintrag = await eintragLaden(id);
+      if (eintrag == null || eintrag.inhalt != gesendeterInhalt) return false;
+
+      final sauberHinweis = hinweis.trim();
+      final sauberTitel = titel.trim();
+      var werte = EintraegeCompanion(
+        buchFassung: Value(buchFassung.trim()),
+        buchFassungAm: Value(_uhr()),
+        buchHinweis: Value(sauberHinweis.isEmpty ? null : sauberHinweis),
+      );
+      if (eintrag.titel == null && sauberTitel.isNotEmpty) {
+        werte = werte.copyWith(titel: Value(sauberTitel));
+      }
+      if (eintrag.kapitelId == null && kapitelName.trim().isNotEmpty) {
+        werte = werte.copyWith(kapitelId: Value(await _kapitelFindenOderAnlegen(kapitelName)));
+      }
+      await (update(eintraege)..where((t) => t.id.equals(id))).write(werte);
+      return true;
+    });
+  }
+
+  /// Sucht ein Kapitel mit diesem Namen (Groß-/Kleinschreibung egal) und
+  /// gibt seine id zurück – oder legt es neu an.
+  Future<int> _kapitelFindenOderAnlegen(String name) async {
+    final gesucht = name.trim();
+    for (final kapitel in await alleKapitel()) {
+      if (kapitel.titel.toLowerCase() == gesucht.toLowerCase()) return kapitel.id;
+    }
+    return kapitelAnlegen(gesucht);
   }
 
   /// Ist die Buch-Fassung dieses Eintrags veraltet? Das ist der Fall, wenn du

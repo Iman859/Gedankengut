@@ -354,6 +354,17 @@ class $EintraegeTable extends Eintraege
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _buchHinweisMeta = const VerificationMeta(
+    'buchHinweis',
+  );
+  @override
+  late final GeneratedColumn<String> buchHinweis = GeneratedColumn<String>(
+    'buch_hinweis',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -364,6 +375,7 @@ class $EintraegeTable extends Eintraege
     kapitelId,
     buchFassung,
     buchFassungAm,
+    buchHinweis,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -437,6 +449,15 @@ class $EintraegeTable extends Eintraege
         ),
       );
     }
+    if (data.containsKey('buch_hinweis')) {
+      context.handle(
+        _buchHinweisMeta,
+        buchHinweis.isAcceptableOrUnknown(
+          data['buch_hinweis']!,
+          _buchHinweisMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -477,6 +498,10 @@ class $EintraegeTable extends Eintraege
       buchFassungAm: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}buch_fassung_am'],
+      ),
+      buchHinweis: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}buch_hinweis'],
       ),
     );
   }
@@ -525,6 +550,11 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
   /// Wann die Buch-Fassung erstellt wurde. Ist die Rohfassung danach noch
   /// geändert worden (`geaendertAm` später), ist die Buch-Fassung veraltet.
   final DateTime? buchFassungAm;
+
+  /// Hinweis des Buch-Helfers zur Buch-Fassung, z. B. „Tastatur-Kauderwelsch
+  /// am Anfang weggelassen“. Meist leer (`null`). Gehört immer zur aktuellen
+  /// Buch-Fassung und wird mit ihr zusammen ersetzt.
+  final String? buchHinweis;
   const Eintrag({
     required this.id,
     required this.inhalt,
@@ -534,6 +564,7 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
     this.kapitelId,
     this.buchFassung,
     this.buchFassungAm,
+    this.buchHinweis,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -553,6 +584,9 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
     }
     if (!nullToAbsent || buchFassungAm != null) {
       map['buch_fassung_am'] = Variable<DateTime>(buchFassungAm);
+    }
+    if (!nullToAbsent || buchHinweis != null) {
+      map['buch_hinweis'] = Variable<String>(buchHinweis);
     }
     return map;
   }
@@ -575,6 +609,9 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
       buchFassungAm: buchFassungAm == null && nullToAbsent
           ? const Value.absent()
           : Value(buchFassungAm),
+      buchHinweis: buchHinweis == null && nullToAbsent
+          ? const Value.absent()
+          : Value(buchHinweis),
     );
   }
 
@@ -592,6 +629,7 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
       kapitelId: serializer.fromJson<int?>(json['kapitelId']),
       buchFassung: serializer.fromJson<String?>(json['buchFassung']),
       buchFassungAm: serializer.fromJson<DateTime?>(json['buchFassungAm']),
+      buchHinweis: serializer.fromJson<String?>(json['buchHinweis']),
     );
   }
   @override
@@ -606,6 +644,7 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
       'kapitelId': serializer.toJson<int?>(kapitelId),
       'buchFassung': serializer.toJson<String?>(buchFassung),
       'buchFassungAm': serializer.toJson<DateTime?>(buchFassungAm),
+      'buchHinweis': serializer.toJson<String?>(buchHinweis),
     };
   }
 
@@ -618,6 +657,7 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
     Value<int?> kapitelId = const Value.absent(),
     Value<String?> buchFassung = const Value.absent(),
     Value<DateTime?> buchFassungAm = const Value.absent(),
+    Value<String?> buchHinweis = const Value.absent(),
   }) => Eintrag(
     id: id ?? this.id,
     inhalt: inhalt ?? this.inhalt,
@@ -629,6 +669,7 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
     buchFassungAm: buchFassungAm.present
         ? buchFassungAm.value
         : this.buchFassungAm,
+    buchHinweis: buchHinweis.present ? buchHinweis.value : this.buchHinweis,
   );
   Eintrag copyWithCompanion(EintraegeCompanion data) {
     return Eintrag(
@@ -648,6 +689,9 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
       buchFassungAm: data.buchFassungAm.present
           ? data.buchFassungAm.value
           : this.buchFassungAm,
+      buchHinweis: data.buchHinweis.present
+          ? data.buchHinweis.value
+          : this.buchHinweis,
     );
   }
 
@@ -661,7 +705,8 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
           ..write('titel: $titel, ')
           ..write('kapitelId: $kapitelId, ')
           ..write('buchFassung: $buchFassung, ')
-          ..write('buchFassungAm: $buchFassungAm')
+          ..write('buchFassungAm: $buchFassungAm, ')
+          ..write('buchHinweis: $buchHinweis')
           ..write(')'))
         .toString();
   }
@@ -676,6 +721,7 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
     kapitelId,
     buchFassung,
     buchFassungAm,
+    buchHinweis,
   );
   @override
   bool operator ==(Object other) =>
@@ -688,7 +734,8 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
           other.titel == this.titel &&
           other.kapitelId == this.kapitelId &&
           other.buchFassung == this.buchFassung &&
-          other.buchFassungAm == this.buchFassungAm);
+          other.buchFassungAm == this.buchFassungAm &&
+          other.buchHinweis == this.buchHinweis);
 }
 
 class EintraegeCompanion extends UpdateCompanion<Eintrag> {
@@ -700,6 +747,7 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
   final Value<int?> kapitelId;
   final Value<String?> buchFassung;
   final Value<DateTime?> buchFassungAm;
+  final Value<String?> buchHinweis;
   const EintraegeCompanion({
     this.id = const Value.absent(),
     this.inhalt = const Value.absent(),
@@ -709,6 +757,7 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     this.kapitelId = const Value.absent(),
     this.buchFassung = const Value.absent(),
     this.buchFassungAm = const Value.absent(),
+    this.buchHinweis = const Value.absent(),
   });
   EintraegeCompanion.insert({
     this.id = const Value.absent(),
@@ -719,6 +768,7 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     this.kapitelId = const Value.absent(),
     this.buchFassung = const Value.absent(),
     this.buchFassungAm = const Value.absent(),
+    this.buchHinweis = const Value.absent(),
   }) : inhalt = Value(inhalt),
        erstelltAm = Value(erstelltAm),
        geaendertAm = Value(geaendertAm);
@@ -731,6 +781,7 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     Expression<int>? kapitelId,
     Expression<String>? buchFassung,
     Expression<DateTime>? buchFassungAm,
+    Expression<String>? buchHinweis,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -741,6 +792,7 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
       if (kapitelId != null) 'kapitel_id': kapitelId,
       if (buchFassung != null) 'buch_fassung': buchFassung,
       if (buchFassungAm != null) 'buch_fassung_am': buchFassungAm,
+      if (buchHinweis != null) 'buch_hinweis': buchHinweis,
     });
   }
 
@@ -753,6 +805,7 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     Value<int?>? kapitelId,
     Value<String?>? buchFassung,
     Value<DateTime?>? buchFassungAm,
+    Value<String?>? buchHinweis,
   }) {
     return EintraegeCompanion(
       id: id ?? this.id,
@@ -763,6 +816,7 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
       kapitelId: kapitelId ?? this.kapitelId,
       buchFassung: buchFassung ?? this.buchFassung,
       buchFassungAm: buchFassungAm ?? this.buchFassungAm,
+      buchHinweis: buchHinweis ?? this.buchHinweis,
     );
   }
 
@@ -793,6 +847,9 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     if (buchFassungAm.present) {
       map['buch_fassung_am'] = Variable<DateTime>(buchFassungAm.value);
     }
+    if (buchHinweis.present) {
+      map['buch_hinweis'] = Variable<String>(buchHinweis.value);
+    }
     return map;
   }
 
@@ -806,7 +863,8 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
           ..write('titel: $titel, ')
           ..write('kapitelId: $kapitelId, ')
           ..write('buchFassung: $buchFassung, ')
-          ..write('buchFassungAm: $buchFassungAm')
+          ..write('buchFassungAm: $buchFassungAm, ')
+          ..write('buchHinweis: $buchHinweis')
           ..write(')'))
         .toString();
   }
@@ -1115,6 +1173,7 @@ typedef $$EintraegeTableCreateCompanionBuilder = EintraegeCompanion Function({
   Value<int?> kapitelId,
   Value<String?> buchFassung,
   Value<DateTime?> buchFassungAm,
+  Value<String?> buchHinweis,
 });
 typedef $$EintraegeTableUpdateCompanionBuilder = EintraegeCompanion Function({
   Value<int> id,
@@ -1125,6 +1184,7 @@ typedef $$EintraegeTableUpdateCompanionBuilder = EintraegeCompanion Function({
   Value<int?> kapitelId,
   Value<String?> buchFassung,
   Value<DateTime?> buchFassungAm,
+  Value<String?> buchHinweis,
 });
 
 final class $$EintraegeTableReferences
@@ -1190,6 +1250,11 @@ class $$EintraegeTableFilterComposer
 
   ColumnFilters<DateTime> get buchFassungAm => $composableBuilder(
     column: $table.buchFassungAm,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get buchHinweis => $composableBuilder(
+    column: $table.buchHinweis,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1261,6 +1326,11 @@ class $$EintraegeTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get buchHinweis => $composableBuilder(
+    column: $table.buchHinweis,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$KapitelTabelleTableOrderingComposer get kapitelId {
     final $$KapitelTabelleTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -1320,6 +1390,11 @@ class $$EintraegeTableAnnotationComposer
 
   GeneratedColumn<DateTime> get buchFassungAm => $composableBuilder(
     column: $table.buchFassungAm,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get buchHinweis => $composableBuilder(
+    column: $table.buchHinweis,
     builder: (column) => column,
   );
 
@@ -1383,6 +1458,7 @@ class $$EintraegeTableTableManager
                 Value<int?> kapitelId = const Value.absent(),
                 Value<String?> buchFassung = const Value.absent(),
                 Value<DateTime?> buchFassungAm = const Value.absent(),
+                Value<String?> buchHinweis = const Value.absent(),
               }) => EintraegeCompanion(
                 id: id,
                 inhalt: inhalt,
@@ -1392,6 +1468,7 @@ class $$EintraegeTableTableManager
                 kapitelId: kapitelId,
                 buchFassung: buchFassung,
                 buchFassungAm: buchFassungAm,
+                buchHinweis: buchHinweis,
               ),
           createCompanionCallback:
               ({
@@ -1403,6 +1480,7 @@ class $$EintraegeTableTableManager
                 Value<int?> kapitelId = const Value.absent(),
                 Value<String?> buchFassung = const Value.absent(),
                 Value<DateTime?> buchFassungAm = const Value.absent(),
+                Value<String?> buchHinweis = const Value.absent(),
               }) => EintraegeCompanion.insert(
                 id: id,
                 inhalt: inhalt,
@@ -1412,6 +1490,7 @@ class $$EintraegeTableTableManager
                 kapitelId: kapitelId,
                 buchFassung: buchFassung,
                 buchFassungAm: buchFassungAm,
+                buchHinweis: buchHinweis,
               ),
           withReferenceMapper: (p0) => p0
               .map(

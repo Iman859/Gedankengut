@@ -238,4 +238,114 @@ void main() {
       );
     });
   });
+
+  group('Buch-Werkstatt (4d-2)', () {
+    test('eintraegeOhneAktuelleBuchFassung: ohne und veraltete, älteste zuerst', () async {
+      final a = (await db.eintragSpeichern(inhalt: 'a'))!;
+      testZeit = testZeit.add(const Duration(minutes: 1));
+      final b = (await db.eintragSpeichern(inhalt: 'b'))!;
+      testZeit = testZeit.add(const Duration(minutes: 1));
+      final c = (await db.eintragSpeichern(inhalt: 'c'))!;
+
+      // a bekommt eine aktuelle Fassung, b eine, die danach veraltet.
+      testZeit = testZeit.add(const Duration(minutes: 1));
+      await db.buchFassungSpeichern(a, 'A');
+      await db.buchFassungSpeichern(b, 'B');
+      testZeit = testZeit.add(const Duration(minutes: 1));
+      await db.eintragSpeichern(id: b, inhalt: 'b geändert');
+
+      final offen = await db.eintraegeOhneAktuelleBuchFassung();
+      expect(offen.map((e) => e.id), [b, c]);
+    });
+
+    test('buchErgebnisUebernehmen speichert Fassung, Titel, neues Kapitel und Hinweis', () async {
+      final id = (await db.eintragSpeichern(inhalt: 'roh'))!;
+      final vorher = (await db.eintragLaden(id))!;
+      testZeit = testZeit.add(const Duration(minutes: 5));
+
+      final ok = await db.buchErgebnisUebernehmen(
+        id: id,
+        gesendeterInhalt: 'roh',
+        buchFassung: '  Buch.  ',
+        hinweis: ' Kauderwelsch weggelassen ',
+        titel: ' Ein Titel ',
+        kapitelName: 'Schlaf',
+      );
+      expect(ok, isTrue);
+
+      final e = (await db.eintragLaden(id))!;
+      expect(e.buchFassung, 'Buch.');
+      expect(e.buchFassungAm, testZeit);
+      expect(e.buchHinweis, 'Kauderwelsch weggelassen');
+      expect(e.titel, 'Ein Titel');
+      final kapitel = await db.alleKapitel();
+      expect(kapitel.single.titel, 'Schlaf');
+      expect(e.kapitelId, kapitel.single.id);
+      // Rohfassung und Änderungszeit bleiben unberührt.
+      expect(e.inhalt, 'roh');
+      expect(e.geaendertAm, vorher.geaendertAm);
+      expect(GedankengutDatenbank.buchFassungVeraltet(e), isFalse);
+    });
+
+    test('vorhandenes Kapitel wird wiederverwendet (Groß-/Kleinschreibung egal)', () async {
+      final kapitelId = await db.kapitelAnlegen('Uni & Alltag');
+      final id = (await db.eintragSpeichern(inhalt: 'roh'))!;
+      await db.buchErgebnisUebernehmen(
+        id: id, gesendeterInhalt: 'roh', buchFassung: 'B', hinweis: '',
+        titel: 'T', kapitelName: 'uni & alltag',
+      );
+      expect((await db.eintragLaden(id))!.kapitelId, kapitelId);
+      expect(await db.alleKapitel(), hasLength(1));
+      expect((await db.eintragLaden(id))!.buchHinweis, isNull);
+    });
+
+    test('vorhandener Titel und vorhandenes Kapitel werden NICHT überschrieben', () async {
+      final kapitelId = await db.kapitelAnlegen('Eigenes');
+      final id = (await db.eintragSpeichern(inhalt: 'roh'))!;
+      await db.eintragTitelSetzen(id, 'Mein Titel');
+      await db.eintragKapitelSetzen(id, kapitelId);
+
+      await db.buchErgebnisUebernehmen(
+        id: id, gesendeterInhalt: 'roh', buchFassung: 'Neu', hinweis: '',
+        titel: 'KI-Titel', kapitelName: 'KI-Kapitel',
+      );
+      final e = (await db.eintragLaden(id))!;
+      expect((e.buchFassung, e.titel, e.kapitelId), ('Neu', 'Mein Titel', kapitelId));
+      expect(await db.alleKapitel(), hasLength(1)); // kein KI-Kapitel angelegt
+    });
+
+    test('geänderter oder gelöschter Eintrag: nichts wird gespeichert', () async {
+      final id = (await db.eintragSpeichern(inhalt: 'alt'))!;
+      await db.eintragSpeichern(id: id, inhalt: 'inzwischen weitergeschrieben');
+      expect(
+        await db.buchErgebnisUebernehmen(
+          id: id, gesendeterInhalt: 'alt', buchFassung: 'B', hinweis: '',
+          titel: 'T', kapitelName: 'K',
+        ),
+        isFalse,
+      );
+      final e = (await db.eintragLaden(id))!;
+      expect((e.buchFassung, e.titel, e.kapitelId), (null, null, null));
+      expect(await db.alleKapitel(), isEmpty);
+
+      await db.eintragLoeschen(id);
+      expect(
+        await db.buchErgebnisUebernehmen(
+          id: id, gesendeterInhalt: 'inzwischen weitergeschrieben', buchFassung: 'B',
+          hinweis: '', titel: 'T', kapitelName: 'K',
+        ),
+        isFalse,
+      );
+    });
+
+    test('buchFassungSpeichern entfernt einen alten Hinweis', () async {
+      final id = (await db.eintragSpeichern(inhalt: 'roh'))!;
+      await db.buchErgebnisUebernehmen(
+        id: id, gesendeterInhalt: 'roh', buchFassung: 'B', hinweis: 'H',
+        titel: 'T', kapitelName: 'K',
+      );
+      await db.buchFassungSpeichern(id, 'Neu von Hand');
+      expect((await db.eintragLaden(id))!.buchHinweis, isNull);
+    });
+  });
 }

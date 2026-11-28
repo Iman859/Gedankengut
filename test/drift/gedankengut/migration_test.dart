@@ -3,9 +3,9 @@
 // =============================================================================
 //
 // WARUM DIESE TESTS SO WICHTIG SIND:
-//   Auf deinem Pixel liegt eine Datenbank im ALTEN Format (Version 1) mit
-//   deinen echten Einträgen. Startet die neue App-Version, baut sie diese
-//   Datenbank auf Version 2 um („Migration“). Geht dabei etwas schief, wären
+//   Auf deinem Pixel liegt eine Datenbank im ALTEN Format (z. B. Version 2)
+//   mit deinen echten Einträgen. Startet die neue App-Version, baut sie diese
+//   Datenbank auf die neue Version um („Migration“). Geht dabei etwas schief, wären
 //   Einträge weg. Diese Tests spielen genau das vorher durch.
 //
 // WIE SIE FUNKTIONIEREN:
@@ -31,6 +31,7 @@ import 'package:gedankengut/daten/datenbank.dart';
 import 'generated/schema.dart';
 import 'generated/schema_v1.dart' as v1;
 import 'generated/schema_v2.dart' as v2;
+import 'generated/schema_v3.dart' as v3;
 
 void main() {
   // Drift warnt sonst, weil in Tests mehrere Datenbanken gleichzeitig offen
@@ -126,6 +127,66 @@ void main() {
         expect(await neueDb.select(neueDb.eintraege).get(), erwarteteEintraege);
         // Die neue Kapitel-Tabelle existiert und ist leer.
         expect(await neueDb.select(neueDb.kapitel).get(), isEmpty);
+      },
+    );
+  });
+
+  test('Version 2 → 3: Einträge, Titel, Kapitel und Buch-Fassung bleiben erhalten',
+      () async {
+    final montag =
+        DateTime(2026, 11, 23, 21, 0).millisecondsSinceEpoch ~/ 1000;
+    final kapitel = v2.KapitelData(id: 1, titel: 'Uni & Alltag', erstelltAm: montag);
+    final alteEintraege = [
+      v2.EintraegeData(
+        id: 1,
+        inhalt: 'roh eins',
+        erstelltAm: montag,
+        geaendertAm: montag,
+        titel: 'Ein Titel',
+        kapitelId: 1,
+        buchFassung: 'Buch eins.',
+        buchFassungAm: montag + 60,
+      ),
+      v2.EintraegeData(
+        id: 2,
+        inhalt: 'roh zwei',
+        erstelltAm: montag + 3600,
+        geaendertAm: montag + 3600,
+      ),
+    ];
+
+    // Nach der Migration: alles gleich, nur das neue Feld buchHinweis ist leer.
+    final erwartet = [
+      for (final alt in alteEintraege)
+        v3.EintraegeData(
+          id: alt.id,
+          inhalt: alt.inhalt,
+          erstelltAm: alt.erstelltAm,
+          geaendertAm: alt.geaendertAm,
+          titel: alt.titel,
+          kapitelId: alt.kapitelId,
+          buchFassung: alt.buchFassung,
+          buchFassungAm: alt.buchFassungAm,
+          buchHinweis: null,
+        ),
+    ];
+
+    await pruefer.testWithDataIntegrity(
+      oldVersion: 2,
+      newVersion: 3,
+      createOld: v2.DatabaseAtV2.new,
+      createNew: v3.DatabaseAtV3.new,
+      openTestedDatabase: appDatenbank,
+      createItems: (stapel, alteDb) {
+        stapel.insertAll(alteDb.kapitel, [kapitel]);
+        stapel.insertAll(alteDb.eintraege, alteEintraege);
+      },
+      validateItems: (neueDb) async {
+        expect(await neueDb.select(neueDb.eintraege).get(), erwartet);
+        expect(
+          await neueDb.select(neueDb.kapitel).get(),
+          [v3.KapitelData(id: 1, titel: 'Uni & Alltag', erstelltAm: montag)],
+        );
       },
     );
   });

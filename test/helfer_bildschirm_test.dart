@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:gedankengut/bildschirme/helfer_bildschirm.dart';
 import 'package:gedankengut/daten/datenbank.dart';
+import 'package:gedankengut/ki/buch_werkstatt.dart';
 import 'package:gedankengut/ki/helfer_client.dart';
 import 'package:gedankengut/ki/helfer_zugang.dart';
 import 'package:gedankengut/main.dart';
@@ -54,9 +55,8 @@ void main() {
     final db = GedankengutDatenbank(
       verbindung: DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true),
     );
-    await tester.pumpWidget(
-      GedankengutApp(datenbank: db, zugangsSpeicher: ZugangsSpeicherImArbeitsspeicher()),
-    );
+    final werkstatt = BuchWerkstatt(datenbank: db, zugangsSpeicher: ZugangsSpeicherImArbeitsspeicher());
+    await tester.pumpWidget(GedankengutApp(datenbank: db, werkstatt: werkstatt));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Einträge'));
     await tester.pumpAndSettle();
@@ -70,7 +70,7 @@ void main() {
     await db.close();
   });
 
-  testWidgets('ohne Zugangsspeicher gibt es kein Zahnrad', (tester) async {
+  testWidgets('ohne Werkstatt gibt es kein Zahnrad', (tester) async {
     final db = GedankengutDatenbank(
       verbindung: DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true),
     );
@@ -95,6 +95,38 @@ void main() {
     await tester.tap(find.byTooltip('Schlüssel zeigen'));
     await tester.pump();
     expect(tester.widget<TextField>(feld(1)).obscureText, isFalse);
+  });
+
+  testWidgets('beim Öffnen mit gespeichertem Zugang wird automatisch geprüft', (tester) async {
+    final speicher = ZugangsSpeicherImArbeitsspeicher(
+      const HelferZugang(adresse: 'https://beispiel.invalid', schluessel: _schluessel),
+    );
+    final anfragen = <http.Request>[];
+    await zeigen(tester, speicher, _server(200, anfragen));
+    expect(anfragen, hasLength(1));
+    expect(find.text('VERBUNDEN · MODELL OPUS'), findsOneWidget);
+  });
+
+  testWidgets('ohne gespeicherten Zugang wird beim Öffnen nichts geprüft', (tester) async {
+    final anfragen = <http.Request>[];
+    await zeigen(tester, ZugangsSpeicherImArbeitsspeicher(), _server(200, anfragen));
+    expect(anfragen, isEmpty);
+  });
+
+  testWidgets('nach dem Speichern wird beiGespeichert aufgerufen', (tester) async {
+    var aufgerufen = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: HelferBildschirm(
+        speicher: ZugangsSpeicherImArbeitsspeicher(),
+        httpClient: _server(200, []),
+        beiGespeichert: () => aufgerufen++,
+      ),
+    ));
+    await tester.enterText(find.byType(TextField).at(0), 'https://beispiel.invalid');
+    await tester.enterText(find.byType(TextField).at(1), _schluessel);
+    await tester.tap(find.text('Speichern & testen'));
+    await tester.pumpAndSettle();
+    expect(aufgerufen, 1);
   });
 
   testWidgets('http-Adresse wird abgelehnt und nichts gespeichert', (tester) async {

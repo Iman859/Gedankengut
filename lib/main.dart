@@ -34,6 +34,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:gedankengut/bildschirme/schreib_bildschirm.dart';
 import 'package:gedankengut/daten/datenbank.dart';
 import 'package:gedankengut/design/thema.dart';
+import 'package:gedankengut/ki/buch_werkstatt.dart';
 import 'package:gedankengut/ki/helfer_zugang.dart';
 
 /// Die Funktion `main()` ist der Startpunkt JEDES Dart-Programms.
@@ -63,12 +64,16 @@ Future<void> main() async {
   // Bildschirme weitergereicht, die sie brauchen.
   final datenbank = GedankengutDatenbank();
 
-  // Der verschlüsselte Speicher für Adresse und Schlüssel des Buch-Helfers
-  // (Android Keystore, siehe lib/ki/helfer_zugang.dart).
-  final zugangsSpeicher = SichererZugangsSpeicher();
+  // Die Buch-Werkstatt: schickt Einträge an den Buch-Helfer und speichert die
+  // Buch-Fassungen (siehe lib/ki/buch_werkstatt.dart). Adresse und Schlüssel
+  // liegen verschlüsselt im Android Keystore (lib/ki/helfer_zugang.dart).
+  final werkstatt = BuchWerkstatt(
+    datenbank: datenbank,
+    zugangsSpeicher: SichererZugangsSpeicher(),
+  );
 
   // `runApp` nimmt unser oberstes Widget und zeichnet es auf den Bildschirm.
-  runApp(GedankengutApp(datenbank: datenbank, zugangsSpeicher: zugangsSpeicher));
+  runApp(GedankengutApp(datenbank: datenbank, werkstatt: werkstatt));
 }
 
 /// Liefert die Lizenztexte der eingebauten Schriften an Flutters Lizenzliste.
@@ -100,14 +105,14 @@ class GedankengutApp extends StatelessWidget {
   const GedankengutApp({
     super.key,
     required this.datenbank,
-    this.zugangsSpeicher,
+    this.werkstatt,
   });
 
   /// Die Datenbank der App (wird an die Bildschirme weitergegeben).
   final GedankengutDatenbank datenbank;
 
-  /// Zugang zum Buch-Helfer (Adresse + Schlüssel, verschlüsselt gespeichert).
-  final ZugangsSpeicher? zugangsSpeicher;
+  /// Die Buch-Werkstatt (`null` in Tests ohne Buch-Helfer).
+  final BuchWerkstatt? werkstatt;
 
   /// `build` beschreibt, WIE das Widget aussieht.
   /// Flutter ruft diese Methode automatisch auf, wann immer es das Widget
@@ -141,7 +146,7 @@ class GedankengutApp extends StatelessWidget {
       // direkt die Schreibseite – so ist die Hürde zum Schreiben minimal.
       home: SchreibBildschirm(
         datenbank: datenbank,
-        zugangsSpeicher: zugangsSpeicher,
+        werkstatt: werkstatt,
       ),
     );
   }

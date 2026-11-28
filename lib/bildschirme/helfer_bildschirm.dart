@@ -5,7 +5,8 @@
 // Hier gibst du EINMAL die Adresse und den Schlüssel des Buch-Helfers ein
 // (beides steht in deinem Passwortmanager). „Speichern & testen“ legt beides
 // verschlüsselt auf dem Gerät ab und fragt den Helfer, ob er erreichbar ist
-// und den Schlüssel akzeptiert.
+// und den Schlüssel akzeptiert. Ist schon ein Zugang gespeichert, wird beim
+// Öffnen automatisch geprüft – drücken musst du nur, wenn du etwas änderst.
 //
 // Erreichbar über das Zahnrad oben rechts in der Übersicht.
 //
@@ -39,10 +40,18 @@ String fehlerMeldung(HelferFehler fehler) => switch (fehler.code) {
 
 /// Der Bildschirm „Buch-Helfer“.
 class HelferBildschirm extends StatefulWidget {
-  const HelferBildschirm({super.key, required this.speicher, this.httpClient});
+  const HelferBildschirm({
+    super.key,
+    required this.speicher,
+    this.beiGespeichert,
+    this.httpClient,
+  });
 
   /// Wo Adresse und Schlüssel gespeichert werden.
   final ZugangsSpeicher speicher;
+
+  /// Wird nach dem Speichern aufgerufen (die Werkstatt fängt dann neu an).
+  final VoidCallback? beiGespeichert;
 
   /// Nur für Tests: ein vorgetäuschter Server. Sonst `null` = echtes Internet.
   final http.Client? httpClient;
@@ -81,13 +90,43 @@ class _HelferBildschirmState extends State<HelferBildschirm> {
     super.dispose();
   }
 
-  /// Füllt die Felder mit dem bereits gespeicherten Zugang (falls vorhanden).
+  /// Füllt die Felder mit dem bereits gespeicherten Zugang (falls vorhanden)
+  /// und prüft gleich die Verbindung – so siehst du sofort, ob alles passt,
+  /// ohne etwas drücken zu müssen.
   Future<void> _vorhandenenZugangLaden() async {
     final zugang = await widget.speicher.laden();
     if (!mounted || zugang == null) return;
     setState(() {
       _adresse.text = zugang.adresse;
       _schluessel.text = zugang.schluessel;
+      _prueft = true;
+    });
+    await _testen(zugang);
+  }
+
+  /// Fragt den Helfer, ob er erreichbar ist und den Schlüssel akzeptiert,
+  /// und zeigt das Ergebnis an.
+  Future<void> _testen(HelferZugang zugang) async {
+    final client = HelferClient(zugang: zugang, httpClient: widget.httpClient);
+    bool verbunden;
+    String meldung;
+    try {
+      final modell = await client.status();
+      verbunden = true;
+      meldung = 'Verbunden · Modell $modell';
+    } on HelferFehler catch (fehler) {
+      verbunden = false;
+      meldung = fehlerMeldung(fehler);
+    } finally {
+      // Den echten Client schließen; einen Test-Client verwaltet der Test.
+      if (widget.httpClient == null) client.schliessen();
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _prueft = false;
+      _verbunden = verbunden;
+      _meldung = meldung;
     });
   }
 
@@ -121,28 +160,8 @@ class _HelferBildschirmState extends State<HelferBildschirm> {
     // Speichern auch dann, wenn der Test gleich scheitert (z. B. offline) –
     // die Werkstatt versucht es später ohnehin erneut.
     await widget.speicher.speichern(zugang);
-
-    final client = HelferClient(zugang: zugang, httpClient: widget.httpClient);
-    bool verbunden;
-    String meldung;
-    try {
-      final modell = await client.status();
-      verbunden = true;
-      meldung = 'Verbunden · Modell $modell';
-    } on HelferFehler catch (fehler) {
-      verbunden = false;
-      meldung = fehlerMeldung(fehler);
-    } finally {
-      // Den echten Client schließen; einen Test-Client verwaltet der Test.
-      if (widget.httpClient == null) client.schliessen();
-    }
-
-    if (!mounted) return;
-    setState(() {
-      _prueft = false;
-      _verbunden = verbunden;
-      _meldung = meldung;
-    });
+    widget.beiGespeichert?.call();
+    await _testen(zugang);
   }
 
   @override
