@@ -46,3 +46,12 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Geheimnisse und private Daten – gehören NIE ins öffentliche Repo
+*.env
+.env*
+*.sqlite
+*.sqlite-*
+*.db
+.venv/
+__pycache__/
