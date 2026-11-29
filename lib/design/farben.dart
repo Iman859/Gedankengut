@@ -100,6 +100,14 @@ abstract final class GedankengutFarben {
   /// Der mittlere, hellste Stern im Szenenwechsel-Ornament (Entwurf P3).
   static const Color sternHell = Color(0xFFB3ACFF);
 
+  // --- Navigation (4e-1) -----------------------------------------------------
+
+  /// Textvorschau in den Karten der Übersicht (Entwurf S3).
+  static const Color textVorschau = Color(0xFFB9C2EC);
+
+  /// Die Punktlinie zwischen Titel und Seitenzahl im Inhaltsverzeichnis (T3).
+  static const Color linieGepunktet = Color(0xFF3A4170);
+
   // ---------------------------------------------------------------------------
   // HILFSFUNKTIONEN FÜR LEUCHTEFFEKTE
   // ---------------------------------------------------------------------------

@@ -18,6 +18,8 @@
 // Dadurch lassen sie sich sehr einfach und gründlich testen.
 // =============================================================================
 
+import 'package:intl/intl.dart';
+
 import 'datenbank.dart';
 
 /// Eine Seite im Buch: ein Eintrag plus das Kapitel, in dem er steht.
@@ -172,4 +174,66 @@ List<String> buchAbschnitte(String text) {
   }
   abschliessen();
   return abschnitte;
+}
+
+// -----------------------------------------------------------------------------
+// NAVIGATION: INHALTSVERZEICHNIS UND SPRUNG ZUR SEITE (4e-1)
+// -----------------------------------------------------------------------------
+
+/// Der Titel einer Buchseite: der Titel des Eintrags – ohne Titel das Datum
+/// (z. B. „Sonntag, 29. November“). Gleich im Buch und im Inhaltsverzeichnis.
+String seitenTitel(Eintrag eintrag) =>
+    eintrag.titel ??
+    DateFormat('EEEE, d. MMMM', 'de_DE').format(eintrag.erstelltAm);
+
+/// Welche Seite (Index, 0 = Seite 1) zeigt den Eintrag mit dieser [eintragId]?
+/// `null`, wenn es ihn im Buch nicht (mehr) gibt.
+int? indexVonEintrag(List<BuchSeite> seiten, int eintragId) {
+  for (final (index, seite) in seiten.indexed) {
+    if (seite.eintrag.id == eintragId) return index;
+  }
+  return null;
+}
+
+/// Ein Kapitel im Inhaltsverzeichnis: das Kapitel (bzw. `null` = „Lose
+/// Blätter“), seine Nummer und seine Seiten (mit ihrem Index im Buch).
+class InhaltsKapitel {
+  const InhaltsKapitel({
+    required this.kapitel,
+    required this.nummer,
+    required this.seiten,
+  });
+
+  final Kapitel? kapitel;
+  final int? nummer;
+  final List<({int index, BuchSeite seite})> seiten;
+
+  /// Überschrift-Zeile über dem Namen, z. B. „KAPITEL EINS“ – leer bei losen Blättern.
+  String get nummerZeile =>
+      nummer == null ? '' : 'KAPITEL ${zahlInWorten(nummer!)}'.toUpperCase();
+
+  /// Name des Kapitels bzw. „Lose Blätter“.
+  String get name => kapitel?.titel ?? 'Lose Blätter';
+}
+
+/// Fasst die (schon in Buch-Reihenfolge geordneten) [seiten] zu Kapiteln
+/// fürs Inhaltsverzeichnis zusammen. Aufeinanderfolgende Seiten desselben
+/// Kapitels bilden eine Gruppe – so stimmt die Reihenfolge immer mit dem Buch.
+List<InhaltsKapitel> inhaltsKapitelBilden(List<BuchSeite> seiten) {
+  final gruppen = <InhaltsKapitel>[];
+  for (final (index, seite) in seiten.indexed) {
+    final letzte = gruppen.isEmpty ? null : gruppen.last;
+    if (letzte != null && letzte.kapitel?.id == seite.kapitel?.id) {
+      letzte.seiten.add((index: index, seite: seite));
+    } else {
+      gruppen.add(
+        InhaltsKapitel(
+          kapitel: seite.kapitel,
+          nummer: seite.kapitelNummer,
+          seiten: [(index: index, seite: seite)],
+        ),
+      );
+    }
+  }
+  return gruppen;
 }

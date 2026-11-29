@@ -53,6 +53,8 @@ import '../design/neon_knopf.dart';
 import '../design/punktraster.dart';
 import '../design/schriften.dart';
 import '../ki/buch_werkstatt.dart';
+// Das Inhaltsverzeichnis (über „☰ MEIN BUCH“).
+import 'inhalt_bildschirm.dart';
 
 /// Datum und Uhrzeit kurz für die Fußzeile mit Umschalter (Entwurf Q3),
 /// z. B. „29. Nov · 22:41“ (Monatsabkürzung ohne Punkt).
@@ -67,7 +69,16 @@ String fusszeileKurz(DateTime datum) {
 /// Gibt beim Schließen über „Bearbeiten“ die id der angezeigten Seite zurück
 /// (sonst `null`).
 class BuchBildschirm extends StatefulWidget {
-  const BuchBildschirm({super.key, required this.datenbank, this.werkstatt});
+  const BuchBildschirm({
+    super.key,
+    required this.datenbank,
+    this.werkstatt,
+    this.startEintragId,
+  });
+
+  /// Auf welcher Seite das Buch öffnet: die des Eintrags mit dieser id
+  /// („IM BUCH ›“ in der Übersicht). `null` = neuester Eintrag.
+  final int? startEintragId;
 
   /// Die Datenbank, aus der die Einträge gelesen werden.
   final GedankengutDatenbank datenbank;
@@ -168,10 +179,14 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
 
                             // Beim ersten Mal: auf der Seite des NEUESTEN Eintrags
                             // öffnen – egal, in welchem Kapitel er steht.
+                            // („IM BUCH ›“: auf der Seite DIESES Eintrags.)
                             if (_seitenSteuerung == null) {
-                              _aktuelleSeite = indexDesNeuestenEintrags(
-                                _seiten,
-                              );
+                              final start = widget.startEintragId;
+                              _aktuelleSeite =
+                                  (start == null
+                                      ? null
+                                      : indexVonEintrag(_seiten, start)) ??
+                                  indexDesNeuestenEintrags(_seiten);
                               _seitenSteuerung = PageController(
                                 initialPage: _aktuelleSeite,
                               );
@@ -309,7 +324,7 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
             hinweis: 'Zurück',
             beiDruck: () => Navigator.of(context).pop(),
           ),
-          Text('MEIN BUCH', style: GedankengutSchriften.beschriftung),
+          _inhaltKnopf(),
           NeonKnopf(
             symbol: Icons.edit_outlined,
             hinweis: 'Bearbeiten',
@@ -319,6 +334,57 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
         ],
       ),
     );
+  }
+
+  /// „☰ MEIN BUCH“ in der Kopfzeile: öffnet das Inhaltsverzeichnis (T3).
+  /// 44 px hoch, damit es sich gut antippen lässt.
+  Widget _inhaltKnopf() {
+    return Tooltip(
+      message: 'Inhalt',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: _inhaltOeffnen,
+        child: SizedBox(
+          height: 44,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.format_list_bulleted,
+                  size: 16,
+                  color: GedankengutFarben.gedaempft,
+                ),
+                const SizedBox(width: 8),
+                Text('MEIN BUCH', style: GedankengutSchriften.beschriftung),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Öffnet das Inhaltsverzeichnis und springt danach zur gewählten Seite.
+  Future<void> _inhaltOeffnen() async {
+    if (_seiten.isEmpty) return;
+    final ziel = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) =>
+            InhaltBildschirm(seiten: _seiten, aktuelleSeite: _aktuelleSeite),
+      ),
+    );
+    final steuerung = _seitenSteuerung;
+    if (!mounted ||
+        ziel == null ||
+        steuerung == null ||
+        !steuerung.hasClients) {
+      return;
+    }
+    // Direkt hinspringen (ohne über viele Seiten zu blättern).
+    steuerung.jumpToPage(ziel);
+    setState(() => _aktuelleSeite = ziel);
   }
 
   /// Eine Buchseite für einen Eintrag.
@@ -380,11 +446,7 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
                           const SizedBox(height: 14),
                           // Titel des Eintrags – ohne Titel das Datum.
                           Text(
-                            eintrag.titel ??
-                                DateFormat(
-                                  'EEEE, d. MMMM',
-                                  'de_DE',
-                                ).format(datum),
+                            seitenTitel(eintrag),
                             style: GedankengutSchriften.buchTitel,
                             textAlign: TextAlign.center,
                           ),

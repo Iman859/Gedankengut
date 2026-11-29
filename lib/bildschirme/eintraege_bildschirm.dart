@@ -129,10 +129,14 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
   /// Ein `Set` ist eine Sammlung ohne Duplikate – ideal für „ist drin / nicht drin“.
   final Set<int> _weggewischteIds = {};
 
+  /// Alle Kapitel – für die Kapitelzeile in jeder Karte (Entwurf S3).
+  late final Stream<List<Kapitel>> _kapitel;
+
   @override
   void initState() {
     super.initState();
     _eintraege = widget.datenbank.alleEintraegeBeobachten();
+    _kapitel = widget.datenbank.alleKapitelBeobachten();
   }
 
   /// Zeigt die Sicherheitsabfrage vor dem Löschen.
@@ -218,32 +222,45 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
                   ),
                 ),
                 Expanded(
-                  child: StreamBuilder<List<Eintrag>>(
-                    stream: _eintraege,
-                    // `builder` wird bei JEDEM neuen Wert aus dem Stream
-                    // aufgerufen. `snapshot` („Momentaufnahme“) enthält den
-                    // aktuellen Stand.
-                    builder: (context, snapshot) {
-                      // Noch keine Daten da (die erste Abfrage läuft noch)?
-                      // → Vorerst nichts anzeigen; dauert nur einen Moment.
-                      if (!snapshot.hasData) return const SizedBox.shrink();
+                  child: StreamBuilder<List<Kapitel>>(
+                    stream: _kapitel,
+                    builder: (context, kapitelSnapshot) =>
+                        StreamBuilder<List<Eintrag>>(
+                          stream: _eintraege,
+                          // `builder` wird bei JEDEM neuen Wert aus dem Stream
+                          // aufgerufen. `snapshot` („Momentaufnahme“) enthält den
+                          // aktuellen Stand.
+                          builder: (context, snapshot) {
+                            // Noch keine Daten da (die erste Abfrage läuft noch)?
+                            // → Vorerst nichts anzeigen; dauert nur einen Moment.
+                            if (!snapshot.hasData || !kapitelSnapshot.hasData) {
+                              return const SizedBox.shrink();
+                            }
+                            // Kapitel-id → Name, für die Kapitelzeile der Karten.
+                            final kapitelNamen = {
+                              for (final k in kapitelSnapshot.data!)
+                                k.id: k.titel,
+                            };
 
-                      // Alle Einträge – ohne die gerade weggewischten.
-                      final eintraege = snapshot.data!
-                          .where((e) => !_weggewischteIds.contains(e.id))
-                          .toList();
+                            // Alle Einträge – ohne die gerade weggewischten.
+                            final eintraege = snapshot.data!
+                                .where((e) => !_weggewischteIds.contains(e.id))
+                                .toList();
 
-                      if (eintraege.isEmpty) return _leererZustand();
+                            if (eintraege.isEmpty) return _leererZustand();
 
-                      // Die Liste füllt den Platz, darunter fest der Knopf
-                      // „Als Buch lesen“ (scrollt nicht mit).
-                      return Column(
-                        children: [
-                          Expanded(child: _liste(eintraege)),
-                          _buchKnopf(),
-                        ],
-                      );
-                    },
+                            // Die Liste füllt den Platz, darunter fest der Knopf
+                            // „Als Buch lesen“ (scrollt nicht mit).
+                            return Column(
+                              children: [
+                                Expanded(
+                                  child: _liste(eintraege, kapitelNamen),
+                                ),
+                                _buchKnopf(),
+                              ],
+                            );
+                          },
+                        ),
                   ),
                 ),
               ],
@@ -257,12 +274,16 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
   /// Öffnet das Buch. Wird dort „Bearbeiten“ gedrückt, kommt die id des
   /// Eintrags zurück – die reichen wir an die Schreibseite weiter (indem wir
   /// auch die Übersicht mit dieser id schließen).
-  Future<void> _buchOeffnen() async {
+  ///
+  /// [startEintragId]: auf der Seite dieses Eintrags öffnen („IM BUCH ›“);
+  /// ohne Angabe auf der neuesten Seite („Als Buch lesen“).
+  Future<void> _buchOeffnen({int? startEintragId}) async {
     final idZumBearbeiten = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => BuchBildschirm(
           datenbank: widget.datenbank,
           werkstatt: widget.werkstatt,
+          startEintragId: startEintragId,
         ),
       ),
     );
@@ -280,7 +301,7 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
         type: MaterialType.transparency,
         child: InkWell(
           borderRadius: rundung,
-          onTap: _buchOeffnen,
+          onTap: () => _buchOeffnen(),
           child: Ink(
             height: 52,
             decoration: BoxDecoration(
@@ -331,7 +352,7 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
   }
 
   /// Die scrollbare Liste: Titel, dann pro Monat eine Überschrift + Karten.
-  Widget _liste(List<Eintrag> eintraege) {
+  Widget _liste(List<Eintrag> eintraege, Map<int, String> kapitelNamen) {
     // Der allererste Eintrag (der neueste) bekommt den Leuchtrand.
     final neuesteId = eintraege.first.id;
 
@@ -340,7 +361,13 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
     for (final gruppe in monateGruppieren(eintraege)) {
       zeilen.add(_monatsUeberschrift(gruppe.monat));
       for (final eintrag in gruppe.eintraege) {
-        zeilen.add(_eintragKarte(eintrag, istNeuester: eintrag.id == neuesteId));
+        zeilen.add(
+          _eintragKarte(
+            eintrag,
+            istNeuester: eintrag.id == neuesteId,
+            kapitelName: kapitelNamen[eintrag.kapitelId],
+          ),
+        );
       }
     }
 
@@ -381,15 +408,117 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
     );
   }
 
+  /// Rechte Seite einer Karte (Entwurf S3): Titel der Buch-Fassung, darunter
+  /// der Textanfang, ganz unten eine Zeile mit dem Kapitel und „IM BUCH ›“.
+  Widget _kartenInhalt(Eintrag eintrag, String? kapitelName) {
+    final klein = GedankengutSchriften.beschriftung.copyWith(
+      fontSize: 9.5,
+      letterSpacing: 2.85,
+    );
+    final kleinLeuchtend = GedankengutSchriften.beschriftungLeuchtend.copyWith(
+      fontSize: 9.5,
+      letterSpacing: 2.85,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Titel – oder (solange die Buch-Fassung entsteht) ein Hinweis.
+        if (eintrag.titel case final titel?)
+          Text(
+            titel,
+            style: GedankengutSchriften.bodoniStil(
+              groesse: 18,
+              kursiv: true,
+              zeilenhoehe: 1.2,
+            ),
+          )
+        else if (_buchFassungEntsteht)
+          Text('BUCH-FASSUNG ENTSTEHT …', style: kleinLeuchtend),
+        const SizedBox(height: 4),
+        Text(
+          _vorschau(eintrag.inhalt),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: GedankengutSchriften.playfairStil(
+            groesse: 14.5,
+            gewicht: 380,
+            zeilenhoehe: 1.5,
+            farbe: GedankengutFarben.textVorschau,
+          ),
+        ),
+        // Kartenfuß: feine Linie, links das Kapitel, rechts „IM BUCH ›“.
+        Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.only(top: 2),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: GedankengutFarben.linie)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  (kapitelName ?? 'Lose Blätter').toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: klein,
+                ),
+              ),
+              Tooltip(
+                message: 'Im Buch öffnen',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _buchOeffnen(startEintragId: eintrag.id),
+                  child: SizedBox(
+                    height: 36,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('IM BUCH', style: kleinLeuchtend),
+                          const SizedBox(width: 6),
+                          Text(
+                            '›',
+                            style: kleinLeuchtend.copyWith(
+                              fontSize: 14,
+                              letterSpacing: 0,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Kann die Werkstatt gerade Buch-Fassungen schreiben? Nur dann zeigt eine
+  /// Karte ohne Titel „BUCH-FASSUNG ENTSTEHT …“.
+  bool get _buchFassungEntsteht {
+    final werkstatt = widget.werkstatt;
+    if (werkstatt == null) return false;
+    final problem = werkstatt.problem.value;
+    return problem != 'kein_zugang' && problem != 'nicht_angemeldet';
+  }
+
   /// Eine Karte für einen Eintrag – wegwischbar und antippbar.
-  Widget _eintragKarte(Eintrag eintrag, {required bool istNeuester}) {
+  Widget _eintragKarte(
+    Eintrag eintrag, {
+    required bool istNeuester,
+    required String? kapitelName,
+  }) {
     // Tageszahl („25“) und kurzer Wochentag („MI“).
     // `DateFormat('E')` liefert z. B. „Mi.“ → Punkt weg, Großbuchstaben.
     final tag = DateFormat('d', 'de_DE').format(eintrag.erstelltAm);
-    final wochentag = DateFormat('E', 'de_DE')
-        .format(eintrag.erstelltAm)
-        .replaceAll('.', '')
-        .toUpperCase();
+    final wochentag = DateFormat(
+      'E',
+      'de_DE',
+    ).format(eintrag.erstelltAm).replaceAll('.', '').toUpperCase();
 
     final rundung = BorderRadius.circular(12);
 
@@ -432,7 +561,7 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
             // zurückgeben – die öffnet daraufhin genau diesen Eintrag.
             onTap: () => Navigator.of(context).pop(eintrag.id),
             child: Ink(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               decoration: BoxDecoration(
                 color: GedankengutFarben.papier,
                 borderRadius: rundung,
@@ -480,16 +609,9 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  // Rechts: die Vorschau (höchstens zwei Zeilen, dann „…“).
-                  Expanded(
-                    child: Text(
-                      _vorschau(eintrag.inhalt),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: GedankengutSchriften.vorschau,
-                    ),
-                  ),
+                  const SizedBox(width: 12),
+                  // Rechts: Titel, Vorschau und Kartenfuß (Entwurf S3).
+                  Expanded(child: _kartenInhalt(eintrag, kapitelName)),
                 ],
               ),
             ),
