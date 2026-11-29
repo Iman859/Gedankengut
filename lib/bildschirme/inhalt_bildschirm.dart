@@ -5,7 +5,7 @@
 // Geöffnet über „☰ MEIN BUCH“ oben auf der Buchseite. Zeigt alle Kapitel mit
 // der Zahl ihrer Seiten. Ein Kapitel antippen = auf-/zuklappen; eine Seite
 // antippen = das Buch springt genau dorthin. Beim Öffnen ist das Kapitel
-// aufgeklappt, in dem du gerade liest; deine Seite trägt einen Leuchtpunkt.
+// aufgeklappt, in dem du gerade liest; deine Seite trägt ein Lesezeichen.
 //
 // Jede Zeile hat bewusst nur EINE Aufgabe – so landet man nie versehentlich
 // irgendwo.
@@ -218,71 +218,96 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
     );
   }
 
-  /// Eine Seite: Leuchtpunkt (wenn aktuell) · Titel · Punktlinie · Seitenzahl.
+  /// Eine Seite: Lesezeichen (wenn aktuell) · Titel · Punktlinie · Seitenzahl.
   /// Antippen = Inhaltsverzeichnis schließen und im Buch dorthin springen.
+  ///
+  /// Wie im gedruckten Buch: Der Titel bekommt die GANZE Breite (lange Titel
+  /// brechen um, nichts wird abgeschnitten). Die Punktlinie liegt darunter
+  /// über die volle Breite und ist nur dort sichtbar, wo der Titel endet –
+  /// der Titel hat dafür einen Hintergrund in Papierfarbe, der sie verdeckt.
   Widget _seitenZeile(int index, BuchSeite seite) {
     final aktuell = index == widget.aktuelleSeite;
+    final titelStil = GedankengutSchriften.playfairStil(
+      groesse: 16,
+      gewicht: 380,
+      farbe: aktuell ? GedankengutFarben.text : GedankengutFarben.textRoh,
+      leuchten: aktuell
+          ? [
+              Shadow(
+                color: GedankengutFarben.ultramarin.withValues(alpha: 0.7),
+                blurRadius: 10,
+              ),
+            ]
+          : null,
+    ).copyWith(background: Paint()..color = GedankengutFarben.papier);
+
     return InkWell(
       onTap: () => Navigator.of(context).pop(index),
-      child: ConstrainedBox(
+      child: Container(
         constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        alignment: Alignment.centerLeft,
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: aktuell
-                  ? BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: GedankengutFarben.ultramarin,
-                      boxShadow: GedankengutFarben.flaechenLeuchten(
-                        GedankengutFarben.ultramarin,
-                        radius: 8,
+            // Das Lesezeichen markiert „hier bist du gerade“ (wie ein
+            // Lesebändchen im Buch). Andere Zeilen halten denselben Platz
+            // frei, damit alle Titel bündig untereinander stehen.
+            SizedBox(
+              width: 16,
+              child: aktuell
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Icon(
+                        Icons.bookmark,
+                        size: 18,
+                        color: GedankengutFarben.ultramarinHell,
+                        semanticLabel: 'Hier bist du gerade',
+                        shadows: GedankengutFarben.schriftLeuchten(
+                          GedankengutFarben.ultramarin,
+                          staerke: 0.8,
+                        ),
                       ),
                     )
                   : null,
             ),
             const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                seitenTitel(seite.eintrag),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GedankengutSchriften.playfairStil(
-                  groesse: 16,
-                  gewicht: 380,
-                  farbe: aktuell
-                      ? GedankengutFarben.text
-                      : GedankengutFarben.textRoh,
-                  leuchten: aktuell
-                      ? [
-                          Shadow(
-                            color: GedankengutFarben.ultramarin.withValues(
-                              alpha: 0.7,
-                            ),
-                            blurRadius: 10,
-                          ),
-                        ]
-                      : null,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            // Die Punktlinie füllt den Platz bis zur Seitenzahl (wie im gedruckten Buch).
-            const Expanded(
-              child: SizedBox(
-                height: 12,
-                child: CustomPaint(painter: _Punktlinie()),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              '${index + 1}',
-              style: GedankengutSchriften.bodoniStil(
-                groesse: 15,
-                farbe: aktuell
-                    ? GedankengutFarben.ultramarinHell
-                    : GedankengutFarben.gedaempft,
+            Expanded(
+              child: Row(
+                // Seitenzahl und Punktlinie stehen auf der LETZTEN Titelzeile.
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        // Die Punktlinie über die ganze Breite, auf Höhe der Grundlinie.
+                        const Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 3,
+                          height: 4,
+                          child: CustomPaint(painter: _Punktlinie()),
+                        ),
+                        // Der Titel darüber (zwei geschützte Leerzeichen als
+                        // kleiner Abstand vor den Punkten).
+                        Text(
+                          '${seitenTitel(seite.eintrag)}\u00A0\u00A0',
+                          style: titelStil,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '${index + 1}',
+                    style: GedankengutSchriften.bodoniStil(
+                      groesse: 15,
+                      farbe: aktuell
+                          ? GedankengutFarben.ultramarinHell
+                          : GedankengutFarben.gedaempft,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

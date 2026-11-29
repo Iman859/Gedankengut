@@ -15,6 +15,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +28,10 @@ import 'package:gedankengut/daten/datenbank.dart';
 import 'package:gedankengut/ki/buch_werkstatt.dart';
 import 'package:gedankengut/ki/helfer_zugang.dart';
 import 'package:gedankengut/main.dart';
+
+/// Findet einen Seitentitel im Inhaltsverzeichnis (dort folgen ihm zwei
+/// geschützte Leerzeichen als Abstand zur Punktlinie).
+Finder inhaltTitel(String titel) => find.text('$titel\u00A0\u00A0');
 
 void main() {
   late GedankengutDatenbank db;
@@ -267,21 +272,33 @@ void main() {
       expect(find.text('Inhalt'), findsWidgets);
       expect(find.text('KAPITEL EINS'), findsOneWidget);
       expect(find.text('2 SEITEN'), findsOneWidget);
+      // Das Lesezeichen markiert genau EINE Seite: die, auf der du gerade bist.
+      expect(find.byIcon(Icons.bookmark), findsOneWidget);
+      final zeileMitLesezeichen = find
+          .ancestor(of: find.byIcon(Icons.bookmark), matching: find.byType(Row))
+          .first;
+      expect(
+        find.descendant(
+          of: zeileMitLesezeichen,
+          matching: inhaltTitel('Ein langer Sonntag'),
+        ),
+        findsOneWidget,
+      );
       // Kapitel eins ist offen (Seiten sichtbar), Kapitel zwei zu.
-      expect(find.text('Die Prüfungswoche'), findsOneWidget);
-      expect(find.text('Gespräch mit Mama'), findsNothing);
+      expect(inhaltTitel('Die Prüfungswoche'), findsOneWidget);
+      expect(inhaltTitel('Gespräch mit Mama'), findsNothing);
 
       // Kapitel zwei aufklappen …
       await tester.tap(find.text('Familie'));
       await tester.pumpAndSettle();
-      expect(find.text('Gespräch mit Mama'), findsOneWidget);
+      expect(inhaltTitel('Gespräch mit Mama'), findsOneWidget);
       // … und wieder zuklappen.
       await tester.tap(find.text('Familie'));
       await tester.pumpAndSettle();
-      expect(find.text('Gespräch mit Mama'), findsNothing);
+      expect(inhaltTitel('Gespräch mit Mama'), findsNothing);
 
       // Seite „Die Prüfungswoche“ antippen → Buch springt auf Seite 1.
-      await tester.tap(find.text('Die Prüfungswoche'));
+      await tester.tap(inhaltTitel('Die Prüfungswoche'));
       await tester.pumpAndSettle();
       expect(find.byType(InhaltBildschirm), findsNothing);
       expect(find.text('— 1 —'), findsOneWidget);
@@ -310,12 +327,43 @@ void main() {
 
       await tester.tap(find.text('Lose Blätter'));
       await tester.pumpAndSettle();
-      expect(find.text('Sonntag, 22. November'), findsOneWidget);
+      expect(inhaltTitel('Sonntag, 22. November'), findsOneWidget);
       expect(find.text('4'), findsOneWidget); // Seitenzahl
-      await tester.tap(find.text('Sonntag, 22. November'));
+      await tester.tap(inhaltTitel('Sonntag, 22. November'));
       await tester.pumpAndSettle();
       expect(find.text('— 4 —'), findsOneWidget);
       expect(find.text('LOSE BLÄTTER'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'lange Titel im Inhalt werden NICHT abgeschnitten, sondern brechen um',
+    (tester) async {
+      await beispielBuch();
+      const lang =
+          'Meine Sonntagsausflüge an den See und was ich dabei über mich gelernt habe';
+      final id = (await db.eintragSpeichern(inhalt: 'langer eintrag'))!;
+      await db.eintragTitelSetzen(id, lang);
+      await uebersichtOeffnen(tester);
+      await tester.tap(find.text('Als Buch lesen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Inhalt'));
+      await tester.pumpAndSettle();
+
+      // Der neueste Eintrag (langer Titel, lose Blätter) ist aufgeklappt.
+      final absatz = tester.renderObject<RenderParagraph>(inhaltTitel(lang));
+      expect(absatz.didExceedMaxLines, isFalse);
+      // Zum Vergleich ein kürzerer Titel: auch er ungekürzt, aber niedriger.
+      // (Die Testschrift zeichnet jeden Buchstaben als breites Quadrat, daher
+      // vergleichen wir nur relativ statt mit festen Zeilenhöhen.)
+      await tester.tap(find.text('Uni & Alltag'));
+      await tester.pumpAndSettle();
+      final kurz = tester.renderObject<RenderParagraph>(
+        inhaltTitel('Die Prüfungswoche'),
+      );
+      expect(kurz.didExceedMaxLines, isFalse);
+      expect(absatz.size.height, greaterThan(kurz.size.height));
       await tester.pumpWidget(const SizedBox());
     },
   );
