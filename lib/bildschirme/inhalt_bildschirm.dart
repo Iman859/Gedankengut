@@ -1,5 +1,5 @@
 // =============================================================================
-// inhalt_bildschirm.dart – Das Inhaltsverzeichnis des Buches (Entwurf T3)
+// inhalt_bildschirm.dart – Das Inhaltsverzeichnis des Buches (Entwurf T3 + V1)
 // =============================================================================
 //
 // Geöffnet über „☰ MEIN BUCH“ oben auf der Buchseite. Zeigt alle Kapitel mit
@@ -10,45 +10,61 @@
 // Jede Zeile hat bewusst nur EINE Aufgabe – so landet man nie versehentlich
 // irgendwo.
 //
-// Ergebnis: Beim Schließen über eine Seite gibt der Bildschirm deren Index
-// (0 = Seite 1) zurück, sonst `null`.
+// KAPITEL VERWALTEN (4e-3, Entwurf V1): Rechts an jedem Kapitel öffnet „⋯“
+// ein Menü mit „Umbenennen“, „Zusammenlegen mit …“ und „Kapitel löschen“
+// (die Blätter dazu stehen in `kapitel_verwalten.dart`). Die „Losen Blätter“
+// sind kein Kapitel und haben daher kein Menü.
+//
+// Das Verzeichnis beobachtet die Datenbank selbst – nach jeder Änderung ist
+// es sofort auf dem neuesten Stand.
+//
+// Ergebnis: Beim Schließen über eine Seite gibt der Bildschirm die id ihres
+// EINTRAGS zurück (nicht die Position – die kann sich durch Umsortieren
+// geändert haben), sonst `null`.
 // =============================================================================
 
 import 'package:material_ui/material_ui.dart';
 
 import '../daten/buch_ordnung.dart';
+import '../daten/datenbank.dart';
 import '../design/farben.dart';
 import '../design/neon_knopf.dart';
 import '../design/punktraster.dart';
 import '../design/schriften.dart';
+import 'kapitel_verwalten.dart';
+
+/// Die drei Aktionen im Menü „⋯“ eines Kapitels.
+enum _Aktion { umbenennen, zusammenlegen, loeschen }
 
 class InhaltBildschirm extends StatefulWidget {
   const InhaltBildschirm({
     super.key,
-    required this.seiten,
-    required this.aktuelleSeite,
+    required this.datenbank,
+    required this.aktuelleEintragId,
   });
 
-  /// Alle Seiten des Buches in Buch-Reihenfolge.
-  final List<BuchSeite> seiten;
+  /// Die Datenbank – fürs Lesen und fürs Verwalten der Kapitel.
+  final GedankengutDatenbank datenbank;
 
-  /// Index der Seite, auf der du gerade bist.
-  final int aktuelleSeite;
+  /// Der Eintrag der Seite, auf der du gerade bist (trägt das Lesezeichen).
+  final int? aktuelleEintragId;
 
   @override
   State<InhaltBildschirm> createState() => _InhaltBildschirmState();
 }
 
 class _InhaltBildschirmState extends State<InhaltBildschirm> {
-  late final List<InhaltsKapitel> _kapitel = inhaltsKapitelBilden(
-    widget.seiten,
-  );
+  late final Stream<List<Eintrag>> _eintraege = widget.datenbank
+      .alleEintraegeBeobachten();
+  late final Stream<List<Kapitel>> _kapitelStrom = widget.datenbank
+      .alleKapitelBeobachten();
 
-  /// Welche Kapitel aufgeklappt sind (Position in [_kapitel]).
-  late final Set<int> _offen = {
-    for (final (i, k) in _kapitel.indexed)
-      if (k.seiten.any((s) => s.index == widget.aktuelleSeite)) i,
-  };
+  /// Welche Kapitel aufgeklappt sind – gemerkt über die Kapitel-id (−1 =
+  /// „Lose Blätter“), damit es nach Umbenennen/Zusammenlegen stimmt.
+  /// `null` = noch nicht festgelegt (beim ersten Aufbau).
+  Set<int>? _offen;
+
+  static int _schluessel(InhaltsKapitel k) => k.kapitel?.id ?? -1;
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +93,36 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
                     ],
                   ),
                 ),
-                Expanded(child: _blatt()),
+                Expanded(
+                  child: StreamBuilder<List<Kapitel>>(
+                    stream: _kapitelStrom,
+                    builder: (context, kapitelSnapshot) =>
+                        StreamBuilder<List<Eintrag>>(
+                          stream: _eintraege,
+                          builder: (context, snapshot) {
+                            if (!snapshot.hasData || !kapitelSnapshot.hasData) {
+                              return const SizedBox.shrink();
+                            }
+                            final seiten = buchSeitenOrdnen(
+                              snapshot.data!,
+                              kapitelSnapshot.data!,
+                            );
+                            final kapitel = inhaltsKapitelBilden(seiten);
+                            // Beim ersten Mal: das Kapitel deiner Seite öffnen.
+                            _offen ??= {
+                              for (final k in kapitel)
+                                if (k.seiten.any(
+                                  (s) =>
+                                      s.seite.eintrag.id ==
+                                      widget.aktuelleEintragId,
+                                ))
+                                  _schluessel(k),
+                            };
+                            return _blatt(kapitel, kapitelMitSeiten(seiten));
+                          },
+                        ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -87,7 +132,10 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
   }
 
   /// Das „Papier“ – wie eine Buchseite (gleiche Farbe, Kante, Leuchten).
-  Widget _blatt() {
+  Widget _blatt(
+    List<InhaltsKapitel> kapitelListe,
+    List<KapitelMitSeiten> alleKapitel,
+  ) {
     return Container(
       margin: const EdgeInsets.fromLTRB(18, 12, 18, 0),
       decoration: BoxDecoration(
@@ -126,9 +174,9 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 4),
-              for (final (i, kapitel) in _kapitel.indexed) ...[
-                _kapitelZeile(i, kapitel),
-                if (_offen.contains(i))
+              for (final kapitel in kapitelListe) ...[
+                _kapitelZeile(kapitel, alleKapitel),
+                if (_offen!.contains(_schluessel(kapitel)))
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Column(
@@ -146,17 +194,22 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
     );
   }
 
-  /// Kopf eines Kapitels: „KAPITEL EINS“ + Name, rechts „3 SEITEN“ + Pfeil.
-  /// Antippen klappt das Kapitel auf bzw. zu.
-  Widget _kapitelZeile(int position, InhaltsKapitel kapitel) {
-    final offen = _offen.contains(position);
+  /// Kopf eines Kapitels: „KAPITEL EINS“ + Name, rechts „3 SEITEN“ + Pfeil
+  /// (+ „⋯“ bei echten Kapiteln). Antippen klappt das Kapitel auf bzw. zu.
+  Widget _kapitelZeile(
+    InhaltsKapitel kapitel,
+    List<KapitelMitSeiten> alleKapitel,
+  ) {
+    final schluessel = _schluessel(kapitel);
+    final offen = _offen!.contains(schluessel);
     final anzahl = kapitel.seiten.length;
+    final echt = kapitel.kapitel;
     return Semantics(
       button: true,
       expanded: offen,
       child: InkWell(
         onTap: () => setState(
-          () => offen ? _offen.remove(position) : _offen.add(position),
+          () => offen ? _offen!.remove(schluessel) : _offen!.add(schluessel),
         ),
         child: Container(
           margin: const EdgeInsets.only(top: 10),
@@ -193,11 +246,15 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.only(bottom: 8, left: 10),
+                // Mit „⋯“ (44 px hoch) etwas weniger Abstand nach unten.
+                padding: EdgeInsets.only(
+                  bottom: echt == null ? 8 : 4,
+                  left: 10,
+                ),
                 child: Row(
                   children: [
                     Text(
-                      anzahl == 1 ? '1 SEITE' : '$anzahl SEITEN',
+                      seitenAnzahl(anzahl),
                       style: GedankengutSchriften.beschriftung,
                     ),
                     const SizedBox(width: 6),
@@ -208,6 +265,8 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
                       size: 18,
                       color: GedankengutFarben.ultramarinHell,
                     ),
+                    if (echt != null)
+                      _mehrKnopf((kapitel: echt, seiten: anzahl), alleKapitel),
                   ],
                 ),
               ),
@@ -226,7 +285,7 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
   /// über die volle Breite und ist nur dort sichtbar, wo der Titel endet –
   /// der Titel hat dafür einen Hintergrund in Papierfarbe, der sie verdeckt.
   Widget _seitenZeile(int index, BuchSeite seite) {
-    final aktuell = index == widget.aktuelleSeite;
+    final aktuell = seite.eintrag.id == widget.aktuelleEintragId;
     final titelStil = GedankengutSchriften.playfairStil(
       groesse: 16,
       gewicht: 380,
@@ -242,7 +301,7 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
     ).copyWith(background: Paint()..color = GedankengutFarben.papier);
 
     return InkWell(
-      onTap: () => Navigator.of(context).pop(index),
+      onTap: () => Navigator.of(context).pop(seite.eintrag.id),
       child: Container(
         constraints: const BoxConstraints(minHeight: 44),
         padding: const EdgeInsets.symmetric(vertical: 9),
@@ -314,6 +373,132 @@ class _InhaltBildschirmState extends State<InhaltBildschirm> {
         ),
       ),
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // KAPITEL VERWALTEN (Entwurf V1)
+  // ---------------------------------------------------------------------------
+
+  /// „⋯“ rechts am Kapitel: öffnet das Menü direkt darunter.
+  Widget _mehrKnopf(KapitelMitSeiten kapitel, List<KapitelMitSeiten> alle) {
+    final andere = [
+      for (final k in alle)
+        if (k.kapitel.id != kapitel.kapitel.id) k,
+    ];
+    return PopupMenuButton<_Aktion>(
+      tooltip: 'Kapitel bearbeiten',
+      position: PopupMenuPosition.under,
+      // Aussehen aus dem Entwurf: Papier, Ultramarin-Rand, blaues Leuchten.
+      color: GedankengutFarben.papier,
+      surfaceTintColor: const Color(0x00000000),
+      elevation: 14,
+      shadowColor: GedankengutFarben.ultramarin.withValues(alpha: 0.6),
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
+      constraints: const BoxConstraints.tightFor(width: 250),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: GedankengutFarben.ultramarin.withValues(alpha: 0.7),
+        ),
+      ),
+      onSelected: (aktion) => _ausfuehren(aktion, kapitel, alle, andere),
+      itemBuilder: (_) => [
+        _menueZeile(_Aktion.umbenennen, Icons.edit_outlined, 'Umbenennen'),
+        _menueZeile(
+          _Aktion.zusammenlegen,
+          Icons.call_merge,
+          'Zusammenlegen mit …',
+          // Nur möglich, wenn es noch ein anderes Kapitel gibt.
+          aktiv: andere.isNotEmpty,
+        ),
+        _menueZeile(
+          _Aktion.loeschen,
+          Icons.delete_outline,
+          'Kapitel löschen',
+          gefahr: true,
+        ),
+      ],
+      child: const SizedBox(
+        width: 44,
+        height: 44,
+        child: Icon(
+          Icons.more_horiz,
+          size: 20,
+          color: GedankengutFarben.ultramarinHell,
+        ),
+      ),
+    );
+  }
+
+  /// Eine Zeile im Menü: Symbol + Text (Löschen in Magenta).
+  PopupMenuItem<_Aktion> _menueZeile(
+    _Aktion aktion,
+    IconData symbol,
+    String text, {
+    bool gefahr = false,
+    bool aktiv = true,
+  }) {
+    final farbe = !aktiv
+        ? GedankengutFarben.gedaempft
+        : gefahr
+        ? GedankengutFarben.magentaHell
+        : GedankengutFarben.text;
+    return PopupMenuItem<_Aktion>(
+      value: aktion,
+      enabled: aktiv,
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          Icon(symbol, size: 18, color: farbe),
+          const SizedBox(width: 12),
+          // `Expanded`: Bei großer Systemschrift bricht der Text um, statt
+          // über den Rand des Menüs zu laufen.
+          Expanded(
+            child: Text(
+              text,
+              style: GedankengutSchriften.playfairStil(
+                groesse: 16,
+                farbe: farbe,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Führt die gewählte Aktion aus (jeweils mit eigenem Blatt).
+  Future<void> _ausfuehren(
+    _Aktion aktion,
+    KapitelMitSeiten kapitel,
+    List<KapitelMitSeiten> alle,
+    List<KapitelMitSeiten> andere,
+  ) async {
+    final db = widget.datenbank;
+    switch (aktion) {
+      case _Aktion.umbenennen:
+        await kapitelUmbenennenZeigen(
+          context,
+          datenbank: db,
+          kapitel: kapitel,
+          alle: alle,
+        );
+      case _Aktion.zusammenlegen:
+        final ziel = await kapitelZusammenlegenZeigen(
+          context,
+          datenbank: db,
+          kapitel: kapitel,
+          andere: andere,
+        );
+        // War das alte Kapitel aufgeklappt, klappt das Ziel auf – so sieht
+        // man die Seiten gleich an ihrem neuen Platz.
+        if (ziel != null && mounted && _offen!.remove(kapitel.kapitel.id)) {
+          setState(() => _offen!.add(ziel));
+        }
+      case _Aktion.loeschen:
+        await kapitelLoeschenZeigen(context, datenbank: db, kapitel: kapitel);
+    }
   }
 }
 

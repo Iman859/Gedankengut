@@ -237,3 +237,22 @@ List<InhaltsKapitel> inhaltsKapitelBilden(List<BuchSeite> seiten) {
   }
   return gruppen;
 }
+
+// -----------------------------------------------------------------------------
+// SEITE EINORDNEN & KAPITEL VERWALTEN (4e-3)
+// -----------------------------------------------------------------------------
+
+/// Ein Kapitel zur Auswahl (z. B. im Blatt „Seite einordnen“) mit der Zahl
+/// seiner Seiten.
+typedef KapitelMitSeiten = ({Kapitel kapitel, int seiten});
+
+/// Alle Kapitel des Buches in Buch-Reihenfolge mit der Zahl ihrer Seiten
+/// (ohne „Lose Blätter“). Grundlage sind die schon geordneten [seiten].
+List<KapitelMitSeiten> kapitelMitSeiten(List<BuchSeite> seiten) => [
+  for (final k in inhaltsKapitelBilden(seiten))
+    if (k.kapitel case final kapitel?)
+      (kapitel: kapitel, seiten: k.seiten.length),
+];
+
+/// „1 SEITE“ / „3 SEITEN“ – für Beschriftungen in Versalien.
+String seitenAnzahl(int anzahl) => anzahl == 1 ? '1 SEITE' : '$anzahl SEITEN';

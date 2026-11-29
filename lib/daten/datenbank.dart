@@ -350,8 +350,14 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
   }
 
   /// Löscht den Eintrag mit der angegebenen [id] endgültig.
+  ///
+  /// War es die letzte Seite eines Kapitels, wird das nun leere Kapitel
+  /// gleich mit entfernt (4e-3: „leere Kapitel automatisch löschen“).
   Future<void> eintragLoeschen(int id) async {
-    await (delete(eintraege)..where((t) => t.id.equals(id))).go();
+    await transaction(() async {
+      await (delete(eintraege)..where((t) => t.id.equals(id))).go();
+      await _leereKapitelLoeschen();
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -433,10 +439,14 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
   /// Die Werkstatt schickt den neuen Stand dann später noch einmal.
   ///
   /// Gespeichert werden immer Buch-Fassung, Zeitpunkt und Hinweis.
-  /// Titel und Kapitel werden NUR gesetzt, wenn der Eintrag noch keine hat –
-  /// so überschreibt eine neue Fassung nie, was schon da ist (bzw. was du
-  /// später selbst gewählt hast). Das Kapitel wird über seinen Namen gefunden
-  /// (ohne Unterschied zwischen Groß- und Kleinschreibung) oder neu angelegt.
+  ///
+  /// Titel und Kapitel vergibt die KI NUR bei der ERSTEN Buch-Fassung eines
+  /// Eintrags (Regel aus 4e) – und auch dann nur, wenn du noch keine gewählt
+  /// hast. Danach gilt allein deine Wahl: Hast du die Seite z. B. zu den
+  /// losen Blättern gelegt oder den Titel gelöscht, bleibt das so, auch wenn
+  /// die Buch-Fassung nach dem Weiterschreiben neu entsteht. Das Kapitel wird
+  /// über seinen Namen gefunden (ohne Unterschied zwischen Groß- und
+  /// Kleinschreibung) oder neu angelegt.
   ///
   /// Die Rohfassung (`inhalt`) und `geaendertAm` bleiben IMMER unberührt.
   Future<bool> buchErgebnisUebernehmen({
@@ -460,10 +470,12 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
         buchFassungAm: Value(_uhr()),
         buchHinweis: Value(sauberHinweis.isEmpty ? null : sauberHinweis),
       );
-      if (eintrag.titel == null && sauberTitel.isNotEmpty) {
+      // Erste Buch-Fassung? (Eine veraltete Fassung zählt als vorhanden.)
+      final ersteFassung = eintrag.buchFassung == null;
+      if (ersteFassung && eintrag.titel == null && sauberTitel.isNotEmpty) {
         werte = werte.copyWith(titel: Value(sauberTitel));
       }
-      if (eintrag.kapitelId == null && kapitelName.trim().isNotEmpty) {
+      if (ersteFassung && eintrag.kapitelId == null && kapitelName.trim().isNotEmpty) {
         werte = werte.copyWith(kapitelId: Value(await _kapitelFindenOderAnlegen(kapitelName)));
       }
       await (update(eintraege)..where((t) => t.id.equals(id))).write(werte);
@@ -536,5 +548,71 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
       );
       await (delete(kapitelTabelle)..where((k) => k.id.equals(id))).go();
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // SEITE EINORDNEN & KAPITEL VERWALTEN (NEU in 4e-3)
+  // ---------------------------------------------------------------------------
+
+  /// „Seite einordnen“ (Entwurf U1): setzt Titel und Kapitel einer Seite in
+  /// EINEM Schritt.
+  ///
+  /// - [titel]: leer oder `null` = kein Titel (das Buch zeigt das Datum).
+  /// - [neuesKapitel]: Name eines neuen Kapitels. Gibt es schon eines mit
+  ///   diesem Namen (Groß-/Kleinschreibung egal), kommt die Seite dorthin.
+  ///   Ist er angegeben, wird [kapitelId] nicht beachtet.
+  /// - [kapitelId]: vorhandenes Kapitel – `null` = „Lose Blätter“.
+  ///
+  /// Wird ein Kapitel dadurch leer, verschwindet es (leere Kapitel werden
+  /// automatisch gelöscht). Rohfassung und `geaendertAm` bleiben unberührt.
+  /// Gibt `false` zurück, wenn es den Eintrag nicht (mehr) gibt.
+  Future<bool> seiteEinordnen({
+    required int id,
+    required String? titel,
+    required int? kapitelId,
+    String? neuesKapitel,
+  }) {
+    return transaction(() async {
+      if (await eintragLaden(id) == null) return false;
+      final neu = neuesKapitel?.trim() ?? '';
+      final ziel = neu.isNotEmpty ? await _kapitelFindenOderAnlegen(neu) : kapitelId;
+      final sauberTitel = titel?.trim() ?? '';
+      await (update(eintraege)..where((t) => t.id.equals(id))).write(
+        EintraegeCompanion(
+          titel: Value(sauberTitel.isEmpty ? null : sauberTitel),
+          kapitelId: Value(ziel),
+        ),
+      );
+      await _leereKapitelLoeschen();
+      return true;
+    });
+  }
+
+  /// „Zusammenlegen mit …“ (Entwurf V1): Alle Seiten aus Kapitel [vonId]
+  /// wandern in Kapitel [inId]; das dann leere Kapitel [vonId] verschwindet.
+  /// Es geht keine Seite verloren. Gleiche ids = nichts zu tun.
+  Future<void> kapitelZusammenlegen({required int vonId, required int inId}) async {
+    if (vonId == inId) return;
+    await transaction(() async {
+      // Gibt es das Ziel nicht (mehr), bleibt alles, wie es ist.
+      final ziel =
+          await (select(kapitelTabelle)..where((k) => k.id.equals(inId))).getSingleOrNull();
+      if (ziel == null) return;
+      await (update(eintraege)..where((t) => t.kapitelId.equals(vonId))).write(
+        EintraegeCompanion(kapitelId: Value(inId)),
+      );
+      await (delete(kapitelTabelle)..where((k) => k.id.equals(vonId))).go();
+    });
+  }
+
+  /// Löscht alle Kapitel, in denen keine einzige Seite mehr steht.
+  ///
+  /// SQL dahinter: „lösche jedes Kapitel, dessen id in KEINEM Eintrag als
+  /// kapitel_id vorkommt“ (`isNotInQuery` = „nicht in dieser Liste“).
+  Future<void> _leereKapitelLoeschen() async {
+    final benutzt = selectOnly(eintraege)
+      ..addColumns([eintraege.kapitelId])
+      ..where(eintraege.kapitelId.isNotNull());
+    await (delete(kapitelTabelle)..where((k) => k.id.isNotInQuery(benutzt))).go();
   }
 }

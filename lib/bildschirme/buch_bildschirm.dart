@@ -35,6 +35,11 @@
 //     weitergeschrieben hast), zeigt die Seite den Rohtext und unter dem
 //     Ornament einen pulsierenden Punkt mit „WIRD GESCHRIEBEN …“.
 //
+// SEITE EINORDNEN (4e-3, Entwurf U1): Kapitelzeile oder Titel antippen
+// öffnet ein Blatt, in dem du Titel und Kapitel der Seite änderst (siehe
+// `seite_einordnen.dart`). Wandert die Seite dadurch an eine andere Stelle
+// im Buch, blättert das Buch mit – du bleibst auf DEINER Seite.
+//
 // NEU IN DIESER DATEI: `PageView`
 //   Ein Widget, das seine Kinder als „Seiten“ nebeneinander anordnet, zwischen
 //   denen man wischen kann – genau richtig für ein Buch. Ein `PageController`
@@ -55,6 +60,8 @@ import '../design/schriften.dart';
 import '../ki/buch_werkstatt.dart';
 // Das Inhaltsverzeichnis (über „☰ MEIN BUCH“).
 import 'inhalt_bildschirm.dart';
+// Das Blatt „Seite einordnen“ (Titel/Kapitel antippen).
+import 'seite_einordnen.dart';
 
 /// Datum und Uhrzeit kurz für die Fußzeile mit Umschalter (Entwurf Q3),
 /// z. B. „29. Nov · 22:41“ (Monatsabkürzung ohne Punkt).
@@ -122,6 +129,11 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
   /// Index der gerade angezeigten Seite (0 = Seite 1).
   int _aktuelleSeite = 0;
 
+  /// Der Eintrag auf der gerade angezeigten Seite. Damit findet das Buch
+  /// „deine“ Seite wieder, wenn sich die Reihenfolge ändert (z. B. weil die
+  /// Seite in ein anderes Kapitel kommt).
+  int? _aktuelleEintragId;
+
   /// `true` = Rohfassung statt Buch-Fassung zeigen (Umschalter in der
   /// Fußzeile). Gilt für alle Seiten, solange das Buch offen ist.
   bool _rohAnsicht = false;
@@ -144,6 +156,29 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
   void _bearbeiten() {
     if (_seiten.isEmpty) return;
     Navigator.of(context).pop(_seiten[_aktuelleSeite].eintrag.id);
+  }
+
+  /// Nach jeder Änderung an Einträgen oder Kapiteln: Steht „deine“ Seite
+  /// jetzt an einer anderen Stelle, blättert das Buch direkt dorthin.
+  /// Gibt es sie nicht mehr (gelöscht), bleibt das Buch an einer gültigen
+  /// Stelle.
+  void _seiteNachverfolgen() {
+    final id = _aktuelleEintragId;
+    final neu = id == null ? null : indexVonEintrag(_seiten, id);
+    if (neu == null) {
+      _aktuelleSeite = _aktuelleSeite.clamp(0, _seiten.length - 1);
+      _aktuelleEintragId = _seiten[_aktuelleSeite].eintrag.id;
+      return;
+    }
+    if (neu == _aktuelleSeite) return;
+    _aktuelleSeite = neu;
+    // Springen geht erst NACH dem Aufbau (während des Aufbaus darf sich der
+    // PageController nicht bewegen).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final steuerung = _seitenSteuerung;
+      if (!mounted || steuerung == null || !steuerung.hasClients) return;
+      if (_aktuelleSeite < _seiten.length) steuerung.jumpToPage(_aktuelleSeite);
+    });
   }
 
   @override
@@ -190,6 +225,10 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
                               _seitenSteuerung = PageController(
                                 initialPage: _aktuelleSeite,
                               );
+                              _aktuelleEintragId =
+                                  _seiten[_aktuelleSeite].eintrag.id;
+                            } else {
+                              _seiteNachverfolgen();
                             }
 
                             return PageView.builder(
@@ -201,7 +240,10 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
                               reverse: true,
                               itemCount: _seiten.length,
                               // Merken, welche Seite gerade sichtbar ist.
-                              onPageChanged: (index) => _aktuelleSeite = index,
+                              onPageChanged: (index) {
+                                _aktuelleSeite = index;
+                                _aktuelleEintragId = _seiten[index].eintrag.id;
+                              },
                               // Baut nur die sichtbaren Seiten (spart Speicher).
                               // `AnimatedBuilder` baut die Seite bei JEDER
                               // Bewegung des Fingers neu ein – so kann sie sich
@@ -367,24 +409,49 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
   }
 
   /// Öffnet das Inhaltsverzeichnis und springt danach zur gewählten Seite.
+  /// (Das Verzeichnis gibt die id des Eintrags zurück – seine Position im
+  /// Buch kann sich durch das Verwalten der Kapitel geändert haben.)
   Future<void> _inhaltOeffnen() async {
     if (_seiten.isEmpty) return;
     final ziel = await Navigator.of(context).push<int>(
       MaterialPageRoute(
-        builder: (_) =>
-            InhaltBildschirm(seiten: _seiten, aktuelleSeite: _aktuelleSeite),
+        builder: (_) => InhaltBildschirm(
+          datenbank: widget.datenbank,
+          aktuelleEintragId: _aktuelleEintragId,
+        ),
       ),
     );
     final steuerung = _seitenSteuerung;
+    final index = ziel == null ? null : indexVonEintrag(_seiten, ziel);
     if (!mounted ||
-        ziel == null ||
+        index == null ||
         steuerung == null ||
         !steuerung.hasClients) {
       return;
     }
     // Direkt hinspringen (ohne über viele Seiten zu blättern).
-    steuerung.jumpToPage(ziel);
-    setState(() => _aktuelleSeite = ziel);
+    _aktuelleEintragId = ziel;
+    steuerung.jumpToPage(index);
+    setState(() => _aktuelleSeite = index);
+  }
+
+  /// „Seite einordnen“ (U1): Blatt zeigen und die Wahl speichern. Das Buch
+  /// bleibt dabei auf dieser Seite, auch wenn sie in ein anderes Kapitel
+  /// wandert (siehe [_seiteNachverfolgen]).
+  Future<void> _einordnen(BuchSeite seite) async {
+    final wahl = await seiteEinordnenZeigen(
+      context,
+      eintrag: seite.eintrag,
+      kapitel: kapitelMitSeiten(_seiten),
+    );
+    if (wahl == null || !mounted) return;
+    _aktuelleEintragId = seite.eintrag.id;
+    await widget.datenbank.seiteEinordnen(
+      id: seite.eintrag.id,
+      titel: wahl.titel,
+      kapitelId: wahl.kapitelId,
+      neuesKapitel: wahl.neuesKapitel,
+    );
   }
 
   /// Eine Buchseite für einen Eintrag.
@@ -436,19 +503,30 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Kapitelzeile, z. B. „KAPITEL EINS · NEUANFÄNGE“
-                          // oder „LOSE BLÄTTER“.
-                          Text(
-                            kapitelZeile(buchSeite),
-                            style: GedankengutSchriften.beschriftungLeuchtend,
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 14),
-                          // Titel des Eintrags – ohne Titel das Datum.
-                          Text(
-                            seitenTitel(eintrag),
-                            style: GedankengutSchriften.buchTitel,
-                            textAlign: TextAlign.center,
+                          // Kapitelzeile + Titel: zusammen antippbar →
+                          // „Seite einordnen“ (U1).
+                          _einordnenFlaeche(
+                            buchSeite,
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Kapitelzeile, z. B. „KAPITEL EINS ·
+                                // NEUANFÄNGE“ oder „LOSE BLÄTTER“.
+                                Text(
+                                  kapitelZeile(buchSeite),
+                                  style: GedankengutSchriften
+                                      .beschriftungLeuchtend,
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 14),
+                                // Titel des Eintrags – ohne Titel das Datum.
+                                Text(
+                                  seitenTitel(eintrag),
+                                  style: GedankengutSchriften.buchTitel,
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
+                            ),
                           ),
                           const SizedBox(height: 18),
                           const Ornament(),
@@ -467,6 +545,23 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Macht Kapitelzeile + Titel antippbar (öffnet „Seite einordnen“), ohne
+  /// das Aussehen der Seite zu verändern. Das eigene `Material` sorgt dafür,
+  /// dass die Tipp-Welle ÜBER dem Papier sichtbar ist.
+  Widget _einordnenFlaeche(BuchSeite seite, Widget kind) {
+    return Tooltip(
+      message: 'Seite einordnen',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => _einordnen(seite),
+          child: kind,
         ),
       ),
     );
