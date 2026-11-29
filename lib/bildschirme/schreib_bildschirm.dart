@@ -54,6 +54,10 @@ import '../design/neon_knopf.dart';
 import '../design/schriften.dart';
 import '../design/sternenhimmel.dart';
 import '../ki/buch_werkstatt.dart';
+import '../daten/gefuehle.dart';
+import '../design/mond.dart';
+// Das Blatt „Wie fühlst du dich?“ (Phase 3a).
+import 'gefuehl_blatt.dart';
 // Die Übersicht aller Einträge (wird über den Buch-Knopf oben links geöffnet).
 import 'eintraege_bildschirm.dart';
 // Der Fokus-Modus (hebt den aktuellen Satz hervor) und der Wortzähler.
@@ -164,6 +168,12 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
   /// die Übersicht darüber liegt oder die App im Hintergrund ist.
   bool _seiteAktiv = true;
 
+  /// „Wie fühlst du dich?“ (Phase 3a): Stimmung (0–4) und Gefühle der
+  /// aktuellen Seite. Auf einer neuen, noch leeren Seite werden sie hier
+  /// vorgemerkt und gespeichert, sobald der Eintrag entsteht.
+  int? _stimmung;
+  List<String> _gefuehle = const [];
+
   // ---------------------------------------------------------------------------
   // LEBENSZYKLUS DES BILDSCHIRMS
   // ---------------------------------------------------------------------------
@@ -231,6 +241,8 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       _eintragId = eintrag.id;
       _datum = eintrag.erstelltAm;
       _gespeicherterText = eintrag.inhalt;
+      _stimmung = eintrag.stimmung;
+      _gefuehle = GedankengutDatenbank.gefuehleVon(eintrag);
       // Text setzen UND den Cursor ans Ende stellen, damit du direkt
       // weiterschreiben kannst.
       _textController.value = TextEditingValue(
@@ -308,10 +320,19 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
     if (mounted) setState(() => _status = SpeicherStatus.speichert);
 
     // Die Datenbank entscheidet selbst: anlegen, aktualisieren oder löschen.
+    final warNeu = _eintragId == null;
     final id = await widget.datenbank.eintragSpeichern(
       id: _eintragId,
       inhalt: text,
     );
+    // Neuer Eintrag: ein vorgemerktes Gefühl gleich mitspeichern.
+    if (warNeu && id != null && (_stimmung != null || _gefuehle.isNotEmpty)) {
+      await widget.datenbank.eintragGefuehlSetzen(
+        id,
+        stimmung: _stimmung,
+        gefuehle: _gefuehle,
+      );
+    }
 
     _eintragId = id;
     _gespeicherterText = text;
@@ -344,6 +365,8 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       _eintragId = null;
       _datum = DateTime.now();
       _gespeicherterText = '';
+      _stimmung = null;
+      _gefuehle = const [];
       _textController.clear();
       _status = SpeicherStatus.keiner;
     });
@@ -363,6 +386,33 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
   ///   3. Wurde ein Eintrag angetippt, kommt seine id zurück → diesen öffnen.
   ///   4. Sicherheitscheck: Wurde der gerade offene Eintrag in der Übersicht
   ///      gelöscht? → neue Seite, sonst würde ins Leere gespeichert.
+  /// Mond in der Fußzeile: Blatt „Wie fühlst du dich?“ öffnen und die Wahl
+  /// übernehmen. Gibt es den Eintrag schon, wird sofort gespeichert (in der
+  /// Speicher-Warteschlange, damit nichts durcheinandergerät).
+  Future<void> _gefuehlWaehlen() async {
+    final wahl = await gefuehlBlattZeigen(
+      context,
+      datum: _datum,
+      stimmung: _stimmung,
+      gefuehle: _gefuehle,
+    );
+    if (wahl == null || !mounted) return;
+    setState(() {
+      _stimmung = wahl.stimmung;
+      _gefuehle = wahl.gefuehle;
+    });
+    _speicherWarteschlange = _speicherWarteschlange.then((_) async {
+      final id = _eintragId;
+      if (id == null) return; // neue Seite: wird beim ersten Speichern mitgeschrieben
+      await widget.datenbank.eintragGefuehlSetzen(
+        id,
+        stimmung: wahl.stimmung,
+        gefuehle: wahl.gefuehle,
+      );
+    });
+    await _speicherWarteschlange;
+  }
+
   Future<void> _eintraegeOeffnen() async {
     await _sofortSpeichern();
     // Nach einem `await` immer prüfen, ob der Bildschirm noch existiert,
@@ -550,30 +600,70 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
   }
 
   /// Die Fußzeile: links die Wortanzahl, rechts der Speicherstatus.
+  ///
+  /// Phase 3a (Entwurf W2b): GENAU in der Mitte steht der Mond für „Wie
+  /// fühlst du dich?“ – wie die Seitenzahl „— 3 —“ auf der Buchseite. Damit
+  /// er wirklich mittig ist, sind links und rechts gleich breit (`Expanded`).
+  /// Der Abstand oben/unten ist kleiner als früher, weil der Mond eine 44 px
+  /// hohe Tippfläche hat.
   Widget _fusszeile() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 10, 26, 16),
+      padding: const EdgeInsets.fromLTRB(40, 0, 26, 6),
       child: Row(
-        // Links und rechts ausrichten, Platz dazwischen.
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           // `ValueListenableBuilder` hört direkt auf den Text-Controller und
           // baut NUR diese kleine Anzeige neu, wenn sich der Text ändert –
           // nicht den ganzen Bildschirm. Das hält das Tippen flüssig.
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: _textController,
-            builder: (context, wert, _) {
-              final anzahl = woerterZaehlen(wert.text);
-              // Leere Seite → keine Anzeige.
-              if (anzahl == 0) return const SizedBox.shrink();
-              return Text(
-                anzahl == 1 ? '1 WORT' : '$anzahl WÖRTER',
-                style: GedankengutSchriften.beschriftung,
-              );
-            },
+          // `FittedBox(scaleDown)`: Bei sehr großer Systemschrift wird der Text
+          // notfalls etwas kleiner, statt über den Rand zu laufen.
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _textController,
+                builder: (context, wert, _) {
+                  final anzahl = woerterZaehlen(wert.text);
+                  // Leere Seite → keine Anzeige.
+                  if (anzahl == 0) return const SizedBox.shrink();
+                  return Text(
+                    anzahl == 1 ? '1 WORT' : '$anzahl WÖRTER',
+                    style: GedankengutSchriften.beschriftung,
+                  );
+                },
+              ),
+            ),
           ),
-          _statusAnzeige(),
+          _gefuehlKnopf(),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: _statusAnzeige(),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  /// Der Mond in der Fußzeile (44 × 44 px Tippfläche): ein leerer,
+  /// leuchtender Kreis, solange nichts gewählt ist – sonst die gewählte
+  /// Mondphase (bzw. Kreis mit Punkt, wenn nur Gefühle gewählt sind).
+  Widget _gefuehlKnopf() {
+    final zeile = gefuehlZeile(stimmung: _stimmung, gefuehle: _gefuehle);
+    final stimmung = _stimmung;
+    final Widget mond = stimmung != null
+        ? Mond(stufe: stimmung, groesse: 18, leuchtend: true)
+        : _gefuehle.isNotEmpty
+        ? const Mond.nurGefuehle()
+        : const Mond.leer();
+    return Tooltip(
+      message: zeile == null ? 'Wie fühlst du dich?' : 'Gefühl: $zeile',
+      child: InkResponse(
+        radius: 22,
+        onTap: _laedt ? null : _gefuehlWaehlen,
+        child: SizedBox.square(dimension: 44, child: Center(child: mond)),
       ),
     );
   }

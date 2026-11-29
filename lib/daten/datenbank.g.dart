@@ -365,6 +365,28 @@ class $EintraegeTable extends Eintraege
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _stimmungMeta = const VerificationMeta(
+    'stimmung',
+  );
+  @override
+  late final GeneratedColumn<int> stimmung = GeneratedColumn<int>(
+    'stimmung',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _gefuehleMeta = const VerificationMeta(
+    'gefuehle',
+  );
+  @override
+  late final GeneratedColumn<String> gefuehle = GeneratedColumn<String>(
+    'gefuehle',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -376,6 +398,8 @@ class $EintraegeTable extends Eintraege
     buchFassung,
     buchFassungAm,
     buchHinweis,
+    stimmung,
+    gefuehle,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -458,6 +482,18 @@ class $EintraegeTable extends Eintraege
         ),
       );
     }
+    if (data.containsKey('stimmung')) {
+      context.handle(
+        _stimmungMeta,
+        stimmung.isAcceptableOrUnknown(data['stimmung']!, _stimmungMeta),
+      );
+    }
+    if (data.containsKey('gefuehle')) {
+      context.handle(
+        _gefuehleMeta,
+        gefuehle.isAcceptableOrUnknown(data['gefuehle']!, _gefuehleMeta),
+      );
+    }
     return context;
   }
 
@@ -502,6 +538,14 @@ class $EintraegeTable extends Eintraege
       buchHinweis: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}buch_hinweis'],
+      ),
+      stimmung: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}stimmung'],
+      ),
+      gefuehle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}gefuehle'],
       ),
     );
   }
@@ -555,6 +599,14 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
   /// am Anfang weggelassen“. Meist leer (`null`). Gehört immer zur aktuellen
   /// Buch-Fassung und wird mit ihr zusammen ersetzt.
   final String? buchHinweis;
+
+  /// Stimmung beim Schreiben in 5 Stufen: 0 = sehr schwer … 4 = sehr gut
+  /// (in der App als Mondphasen). Leer = nicht angegeben.
+  final int? stimmung;
+
+  /// Gewählte Gefühle als JSON-Liste, z. B. `["Ruhig","erleichtert"]`
+  /// (Grundgefühle groß, feinere Wörter klein). Leer = keine.
+  final String? gefuehle;
   const Eintrag({
     required this.id,
     required this.inhalt,
@@ -565,6 +617,8 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
     this.buchFassung,
     this.buchFassungAm,
     this.buchHinweis,
+    this.stimmung,
+    this.gefuehle,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -587,6 +641,12 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
     }
     if (!nullToAbsent || buchHinweis != null) {
       map['buch_hinweis'] = Variable<String>(buchHinweis);
+    }
+    if (!nullToAbsent || stimmung != null) {
+      map['stimmung'] = Variable<int>(stimmung);
+    }
+    if (!nullToAbsent || gefuehle != null) {
+      map['gefuehle'] = Variable<String>(gefuehle);
     }
     return map;
   }
@@ -612,6 +672,12 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
       buchHinweis: buchHinweis == null && nullToAbsent
           ? const Value.absent()
           : Value(buchHinweis),
+      stimmung: stimmung == null && nullToAbsent
+          ? const Value.absent()
+          : Value(stimmung),
+      gefuehle: gefuehle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(gefuehle),
     );
   }
 
@@ -630,6 +696,8 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
       buchFassung: serializer.fromJson<String?>(json['buchFassung']),
       buchFassungAm: serializer.fromJson<DateTime?>(json['buchFassungAm']),
       buchHinweis: serializer.fromJson<String?>(json['buchHinweis']),
+      stimmung: serializer.fromJson<int?>(json['stimmung']),
+      gefuehle: serializer.fromJson<String?>(json['gefuehle']),
     );
   }
   @override
@@ -645,6 +713,8 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
       'buchFassung': serializer.toJson<String?>(buchFassung),
       'buchFassungAm': serializer.toJson<DateTime?>(buchFassungAm),
       'buchHinweis': serializer.toJson<String?>(buchHinweis),
+      'stimmung': serializer.toJson<int?>(stimmung),
+      'gefuehle': serializer.toJson<String?>(gefuehle),
     };
   }
 
@@ -658,6 +728,8 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
     Value<String?> buchFassung = const Value.absent(),
     Value<DateTime?> buchFassungAm = const Value.absent(),
     Value<String?> buchHinweis = const Value.absent(),
+    Value<int?> stimmung = const Value.absent(),
+    Value<String?> gefuehle = const Value.absent(),
   }) => Eintrag(
     id: id ?? this.id,
     inhalt: inhalt ?? this.inhalt,
@@ -670,6 +742,8 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
         ? buchFassungAm.value
         : this.buchFassungAm,
     buchHinweis: buchHinweis.present ? buchHinweis.value : this.buchHinweis,
+    stimmung: stimmung.present ? stimmung.value : this.stimmung,
+    gefuehle: gefuehle.present ? gefuehle.value : this.gefuehle,
   );
   Eintrag copyWithCompanion(EintraegeCompanion data) {
     return Eintrag(
@@ -692,6 +766,8 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
       buchHinweis: data.buchHinweis.present
           ? data.buchHinweis.value
           : this.buchHinweis,
+      stimmung: data.stimmung.present ? data.stimmung.value : this.stimmung,
+      gefuehle: data.gefuehle.present ? data.gefuehle.value : this.gefuehle,
     );
   }
 
@@ -706,7 +782,9 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
           ..write('kapitelId: $kapitelId, ')
           ..write('buchFassung: $buchFassung, ')
           ..write('buchFassungAm: $buchFassungAm, ')
-          ..write('buchHinweis: $buchHinweis')
+          ..write('buchHinweis: $buchHinweis, ')
+          ..write('stimmung: $stimmung, ')
+          ..write('gefuehle: $gefuehle')
           ..write(')'))
         .toString();
   }
@@ -722,6 +800,8 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
     buchFassung,
     buchFassungAm,
     buchHinweis,
+    stimmung,
+    gefuehle,
   );
   @override
   bool operator ==(Object other) =>
@@ -735,7 +815,9 @@ class Eintrag extends DataClass implements Insertable<Eintrag> {
           other.kapitelId == this.kapitelId &&
           other.buchFassung == this.buchFassung &&
           other.buchFassungAm == this.buchFassungAm &&
-          other.buchHinweis == this.buchHinweis);
+          other.buchHinweis == this.buchHinweis &&
+          other.stimmung == this.stimmung &&
+          other.gefuehle == this.gefuehle);
 }
 
 class EintraegeCompanion extends UpdateCompanion<Eintrag> {
@@ -748,6 +830,8 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
   final Value<String?> buchFassung;
   final Value<DateTime?> buchFassungAm;
   final Value<String?> buchHinweis;
+  final Value<int?> stimmung;
+  final Value<String?> gefuehle;
   const EintraegeCompanion({
     this.id = const Value.absent(),
     this.inhalt = const Value.absent(),
@@ -758,6 +842,8 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     this.buchFassung = const Value.absent(),
     this.buchFassungAm = const Value.absent(),
     this.buchHinweis = const Value.absent(),
+    this.stimmung = const Value.absent(),
+    this.gefuehle = const Value.absent(),
   });
   EintraegeCompanion.insert({
     this.id = const Value.absent(),
@@ -769,6 +855,8 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     this.buchFassung = const Value.absent(),
     this.buchFassungAm = const Value.absent(),
     this.buchHinweis = const Value.absent(),
+    this.stimmung = const Value.absent(),
+    this.gefuehle = const Value.absent(),
   }) : inhalt = Value(inhalt),
        erstelltAm = Value(erstelltAm),
        geaendertAm = Value(geaendertAm);
@@ -782,6 +870,8 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     Expression<String>? buchFassung,
     Expression<DateTime>? buchFassungAm,
     Expression<String>? buchHinweis,
+    Expression<int>? stimmung,
+    Expression<String>? gefuehle,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -793,6 +883,8 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
       if (buchFassung != null) 'buch_fassung': buchFassung,
       if (buchFassungAm != null) 'buch_fassung_am': buchFassungAm,
       if (buchHinweis != null) 'buch_hinweis': buchHinweis,
+      if (stimmung != null) 'stimmung': stimmung,
+      if (gefuehle != null) 'gefuehle': gefuehle,
     });
   }
 
@@ -806,6 +898,8 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     Value<String?>? buchFassung,
     Value<DateTime?>? buchFassungAm,
     Value<String?>? buchHinweis,
+    Value<int?>? stimmung,
+    Value<String?>? gefuehle,
   }) {
     return EintraegeCompanion(
       id: id ?? this.id,
@@ -817,6 +911,8 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
       buchFassung: buchFassung ?? this.buchFassung,
       buchFassungAm: buchFassungAm ?? this.buchFassungAm,
       buchHinweis: buchHinweis ?? this.buchHinweis,
+      stimmung: stimmung ?? this.stimmung,
+      gefuehle: gefuehle ?? this.gefuehle,
     );
   }
 
@@ -850,6 +946,12 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
     if (buchHinweis.present) {
       map['buch_hinweis'] = Variable<String>(buchHinweis.value);
     }
+    if (stimmung.present) {
+      map['stimmung'] = Variable<int>(stimmung.value);
+    }
+    if (gefuehle.present) {
+      map['gefuehle'] = Variable<String>(gefuehle.value);
+    }
     return map;
   }
 
@@ -864,7 +966,9 @@ class EintraegeCompanion extends UpdateCompanion<Eintrag> {
           ..write('kapitelId: $kapitelId, ')
           ..write('buchFassung: $buchFassung, ')
           ..write('buchFassungAm: $buchFassungAm, ')
-          ..write('buchHinweis: $buchHinweis')
+          ..write('buchHinweis: $buchHinweis, ')
+          ..write('stimmung: $stimmung, ')
+          ..write('gefuehle: $gefuehle')
           ..write(')'))
         .toString();
   }
@@ -1174,6 +1278,8 @@ typedef $$EintraegeTableCreateCompanionBuilder = EintraegeCompanion Function({
   Value<String?> buchFassung,
   Value<DateTime?> buchFassungAm,
   Value<String?> buchHinweis,
+  Value<int?> stimmung,
+  Value<String?> gefuehle,
 });
 typedef $$EintraegeTableUpdateCompanionBuilder = EintraegeCompanion Function({
   Value<int> id,
@@ -1185,6 +1291,8 @@ typedef $$EintraegeTableUpdateCompanionBuilder = EintraegeCompanion Function({
   Value<String?> buchFassung,
   Value<DateTime?> buchFassungAm,
   Value<String?> buchHinweis,
+  Value<int?> stimmung,
+  Value<String?> gefuehle,
 });
 
 final class $$EintraegeTableReferences
@@ -1255,6 +1363,16 @@ class $$EintraegeTableFilterComposer
 
   ColumnFilters<String> get buchHinweis => $composableBuilder(
     column: $table.buchHinweis,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get stimmung => $composableBuilder(
+    column: $table.stimmung,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get gefuehle => $composableBuilder(
+    column: $table.gefuehle,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1331,6 +1449,16 @@ class $$EintraegeTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get stimmung => $composableBuilder(
+    column: $table.stimmung,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get gefuehle => $composableBuilder(
+    column: $table.gefuehle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$KapitelTabelleTableOrderingComposer get kapitelId {
     final $$KapitelTabelleTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -1398,6 +1526,12 @@ class $$EintraegeTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get stimmung =>
+      $composableBuilder(column: $table.stimmung, builder: (column) => column);
+
+  GeneratedColumn<String> get gefuehle =>
+      $composableBuilder(column: $table.gefuehle, builder: (column) => column);
+
   $$KapitelTabelleTableAnnotationComposer get kapitelId {
     final $$KapitelTabelleTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -1459,6 +1593,8 @@ class $$EintraegeTableTableManager
                 Value<String?> buchFassung = const Value.absent(),
                 Value<DateTime?> buchFassungAm = const Value.absent(),
                 Value<String?> buchHinweis = const Value.absent(),
+                Value<int?> stimmung = const Value.absent(),
+                Value<String?> gefuehle = const Value.absent(),
               }) => EintraegeCompanion(
                 id: id,
                 inhalt: inhalt,
@@ -1469,6 +1605,8 @@ class $$EintraegeTableTableManager
                 buchFassung: buchFassung,
                 buchFassungAm: buchFassungAm,
                 buchHinweis: buchHinweis,
+                stimmung: stimmung,
+                gefuehle: gefuehle,
               ),
           createCompanionCallback:
               ({
@@ -1481,6 +1619,8 @@ class $$EintraegeTableTableManager
                 Value<String?> buchFassung = const Value.absent(),
                 Value<DateTime?> buchFassungAm = const Value.absent(),
                 Value<String?> buchHinweis = const Value.absent(),
+                Value<int?> stimmung = const Value.absent(),
+                Value<String?> gefuehle = const Value.absent(),
               }) => EintraegeCompanion.insert(
                 id: id,
                 inhalt: inhalt,
@@ -1491,6 +1631,8 @@ class $$EintraegeTableTableManager
                 buchFassung: buchFassung,
                 buchFassungAm: buchFassungAm,
                 buchHinweis: buchHinweis,
+                stimmung: stimmung,
+                gefuehle: gefuehle,
               ),
           withReferenceMapper: (p0) => p0
               .map(

@@ -18,6 +18,9 @@
 //   Jede ZEILE ist ein Eintrag, jede SPALTE eine Eigenschaft (Text, Datum, …).
 // =============================================================================
 
+// JSON für die Liste der Gefühle (Phase 3a).
+import 'dart:convert';
+
 // Die Grundbausteine von Drift (Tabellen, Spalten, Abfragen …).
 import 'package:drift/drift.dart';
 
@@ -97,6 +100,16 @@ class Eintraege extends Table {
   /// am Anfang weggelassen“. Meist leer (`null`). Gehört immer zur aktuellen
   /// Buch-Fassung und wird mit ihr zusammen ersetzt.
   TextColumn get buchHinweis => text().nullable()();
+
+  // --- NEU in Datenbank-Version 4 (Phase 3a „Wie fühlst du dich?“) ---------
+
+  /// Stimmung beim Schreiben in 5 Stufen: 0 = sehr schwer … 4 = sehr gut
+  /// (in der App als Mondphasen). Leer = nicht angegeben.
+  IntColumn get stimmung => integer().nullable()();
+
+  /// Gewählte Gefühle als JSON-Liste, z. B. `["Ruhig","erleichtert"]`
+  /// (Grundgefühle groß, feinere Wörter klein). Leer = keine.
+  TextColumn get gefuehle => text().nullable()();
 }
 
 // -----------------------------------------------------------------------------
@@ -170,12 +183,13 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
   ///   2 = + Kapitel-Tabelle, + titel / kapitelId / buchFassung /
   ///       buchFassungAm in den Einträgen
   ///   3 = + buchHinweis in den Einträgen (Hinweis des Buch-Helfers)
+  ///   4 = + stimmung / gefuehle in den Einträgen (Phase 3a)
   ///
   /// Bei jeder Änderung am Aufbau wird diese Zahl erhöht und unten in
   /// [migration] beschrieben, wie eine ältere Datenbank umgebaut wird –
   /// damit deine bisherigen Einträge beim Update erhalten bleiben.
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   /// Die „Migration“: beschreibt, wie die Datenbank angelegt bzw. von einer
   /// älteren Version auf die aktuelle umgebaut wird.
@@ -208,6 +222,12 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
           // Buch-Helfers. Bestehende Einträge bleiben unverändert (Feld leer).
           from2To3: (m, schema) async {
             await m.addColumn(schema.eintraege, schema.eintraege.buchHinweis);
+          },
+          // Version 3 → 4: zwei neue, optionale Spalten für Stimmung und
+          // Gefühle. Bestehende Einträge bleiben unverändert (Felder leer).
+          from3To4: (m, schema) async {
+            await m.addColumn(schema.eintraege, schema.eintraege.stimmung);
+            await m.addColumn(schema.eintraege, schema.eintraege.gefuehle);
           },
         ),
         beforeOpen: (details) async {
@@ -398,6 +418,43 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
         buchHinweis: const Value(null),
       ),
     );
+  }
+
+  /// „Wie fühlst du dich?“ (Phase 3a): speichert Stimmung (0–4, `null` =
+  /// keine) und Gefühle eines Eintrags. Ändert weder die Rohfassung noch
+  /// `geaendertAm` – die Buch-Fassung bleibt also aktuell.
+  Future<void> eintragGefuehlSetzen(
+    int id, {
+    required int? stimmung,
+    required List<String> gefuehle,
+  }) async {
+    if (stimmung != null && (stimmung < 0 || stimmung > 4)) {
+      throw ArgumentError.value(stimmung, 'stimmung', 'muss 0 bis 4 sein');
+    }
+    final woerter = [
+      for (final w in gefuehle)
+        if (w.trim().isNotEmpty) w.trim(),
+    ];
+    await (update(eintraege)..where((t) => t.id.equals(id))).write(
+      EintraegeCompanion(
+        stimmung: Value(stimmung),
+        gefuehle: Value(woerter.isEmpty ? null : jsonEncode(woerter)),
+      ),
+    );
+  }
+
+  /// Liest die Gefühle eines Eintrags als Liste (leer, wenn keine oder die
+  /// gespeicherten Daten unlesbar sind – dann geht nichts kaputt).
+  static List<String> gefuehleVon(Eintrag eintrag) {
+    final roh = eintrag.gefuehle;
+    if (roh == null) return const [];
+    try {
+      final liste = jsonDecode(roh);
+      if (liste is List) return [for (final w in liste) if (w is String) w];
+    } on FormatException {
+      // unlesbar → wie „keine Gefühle“
+    }
+    return const [];
   }
 
   // ---------------------------------------------------------------------------

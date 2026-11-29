@@ -35,6 +35,8 @@ import '../design/punktraster.dart';
 import '../design/schriften.dart';
 // Die Buchseite (wird über „Als Buch lesen“ geöffnet).
 import 'buch_bildschirm.dart';
+// Gefühlszeile auf der Karte (Phase 3a).
+import 'gefuehl_blatt.dart' show GefuehlAnzeige;
 // Verbindung zum Buch-Helfer (Zahnrad oben rechts).
 import 'helfer_bildschirm.dart';
 
@@ -446,6 +448,15 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
             farbe: GedankengutFarben.textVorschau,
           ),
         ),
+        // Stimmung & Gefühle (Phase 3a, Entwurf Y1) – nur wenn angegeben.
+        if (eintrag.stimmung != null || eintrag.gefuehle != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: GefuehlAnzeige(
+              stimmung: eintrag.stimmung,
+              gefuehle: GedankengutDatenbank.gefuehleVon(eintrag),
+            ),
+          ),
         // Kartenfuß: feine Linie, links das Kapitel, rechts „IM BUCH ›“.
         Container(
           margin: const EdgeInsets.only(top: 8),

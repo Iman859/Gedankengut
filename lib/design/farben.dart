@@ -108,6 +108,11 @@ abstract final class GedankengutFarben {
   /// Die Punktlinie zwischen Titel und Seitenzahl im Inhaltsverzeichnis (T3).
   static const Color linieGepunktet = Color(0xFF3A4170);
 
+  // --- Stimmung & Gefühle (Phase 3a) ----------------------------------------
+
+  /// Die kleine Gefühlszeile „gut · ruhig, erleichtert“ (Entwurf Y1).
+  static const Color textGefuehl = Color(0xFF9AA4D6);
+
   // ---------------------------------------------------------------------------
   // HILFSFUNKTIONEN FÜR LEUCHTEFFEKTE
   // ---------------------------------------------------------------------------

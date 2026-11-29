@@ -62,6 +62,8 @@ import '../ki/buch_werkstatt.dart';
 import 'inhalt_bildschirm.dart';
 // Das Blatt „Seite einordnen“ (Titel/Kapitel antippen).
 import 'seite_einordnen.dart';
+// Gefühlszeile unter dem Titel (Phase 3a).
+import 'gefuehl_blatt.dart' show GefuehlAnzeige;
 
 /// Datum und Uhrzeit kurz für die Fußzeile mit Umschalter (Entwurf Q3),
 /// z. B. „29. Nov · 22:41“ (Monatsabkürzung ohne Punkt).
@@ -528,6 +530,22 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
                               ],
                             ),
                           ),
+                          // Stimmung & Gefühle (Phase 3a, Entwurf Y1).
+                          if (eintrag.stimmung != null ||
+                              eintrag.gefuehle != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Center(
+                                child: GefuehlAnzeige(
+                                  stimmung: eintrag.stimmung,
+                                  gefuehle: GedankengutDatenbank.gefuehleVon(
+                                    eintrag,
+                                  ),
+                                  groesse: 14,
+                                  mittig: true,
+                                ),
+                              ),
+                            ),
                           const SizedBox(height: 18),
                           const Ornament(),
                           ..._seitenText(eintrag),
