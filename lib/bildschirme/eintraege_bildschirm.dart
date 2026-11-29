@@ -260,7 +260,10 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
   Future<void> _buchOeffnen() async {
     final idZumBearbeiten = await Navigator.of(context).push<int>(
       MaterialPageRoute(
-        builder: (_) => BuchBildschirm(datenbank: widget.datenbank),
+        builder: (_) => BuchBildschirm(
+          datenbank: widget.datenbank,
+          werkstatt: widget.werkstatt,
+        ),
       ),
     );
     // Nach einem `await` prüfen, ob dieser Bildschirm noch existiert.

@@ -139,3 +139,37 @@ String kapitelZeile(BuchSeite seite) {
   if (k == null || nummer == null) return 'LOSE BLÄTTER';
   return 'KAPITEL ${zahlInWorten(nummer)} · ${k.titel}'.toUpperCase();
 }
+
+// -----------------------------------------------------------------------------
+// BUCHTEXT IN ABSCHNITTE TEILEN (4d-3)
+// -----------------------------------------------------------------------------
+
+/// So markiert der Buch-Helfer einen Szenenwechsel: eine Zeile mit „⁂“.
+const String szenenwechsel = '⁂';
+
+/// Teilt eine Buch-Fassung an ihren Szenenwechseln in Abschnitte.
+///
+/// Eine Zeile, die (ohne Leerraum) nur aus „⁂“ besteht, trennt zwei Abschnitte;
+/// die Buchseite zeichnet dazwischen das Sternenstaub-Ornament. Leere
+/// Abschnitte (z. B. ⁂ ganz am Anfang oder zwei ⁂ hintereinander) fallen weg.
+/// Ein „⁂“ mitten in einer Zeile bleibt normaler Text.
+List<String> buchAbschnitte(String text) {
+  final abschnitte = <String>[];
+  final zeilen = <String>[];
+
+  void abschliessen() {
+    final abschnitt = zeilen.join('\n').trim();
+    if (abschnitt.isNotEmpty) abschnitte.add(abschnitt);
+    zeilen.clear();
+  }
+
+  for (final zeile in text.replaceAll('\r\n', '\n').split('\n')) {
+    if (zeile.trim() == szenenwechsel) {
+      abschliessen();
+    } else {
+      zeilen.add(zeile);
+    }
+  }
+  abschliessen();
+  return abschnitte;
+}

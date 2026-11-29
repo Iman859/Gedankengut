@@ -23,7 +23,17 @@
 // Pro Seite gilt:
 //   - Kapitelzeile: „KAPITEL ZWEI · PRÜFUNGSZEIT“ oder „LOSE BLÄTTER“,
 //   - Titel: der Titel des Eintrags – ohne Titel das Datum,
-//   - Text: die Buch-Fassung (später von der KI) – ohne sie die Rohfassung.
+//   - Text: die Buch-Fassung – ohne (aktuelle) Buch-Fassung die Rohfassung.
+//
+// BUCH-FASSUNG (4d-3, gewählte Entwürfe P3 + Q3 + R1):
+//   - P3: Ein „⁂“ im Buchtext wird zum Sternenstaub-Ornament (drei Sterne);
+//     ein Hinweis des Buch-Helfers steht dezent unter dem Text.
+//   - Q3: Rechts in der Fußzeile schaltet „ROH ⇄“ / „BUCH ⇄“ zwischen Buch-
+//     und Rohfassung um (gilt für das ganze Buch, solange es offen ist); die
+//     Uhrzeit rückt dafür links zum Datum.
+//   - R1: Fehlt die Buch-Fassung noch (oder ist sie veraltet, weil du danach
+//     weitergeschrieben hast), zeigt die Seite den Rohtext und unter dem
+//     Ornament einen pulsierenden Punkt mit „WIRD GESCHRIEBEN …“.
 //
 // NEU IN DIESER DATEI: `PageView`
 //   Ein Widget, das seine Kinder als „Seiten“ nebeneinander anordnet, zwischen
@@ -42,16 +52,29 @@ import '../design/leuchtlinien.dart';
 import '../design/neon_knopf.dart';
 import '../design/punktraster.dart';
 import '../design/schriften.dart';
+import '../ki/buch_werkstatt.dart';
+
+/// Datum und Uhrzeit kurz für die Fußzeile mit Umschalter (Entwurf Q3),
+/// z. B. „29. Nov · 22:41“ (Monatsabkürzung ohne Punkt).
+String fusszeileKurz(DateTime datum) {
+  final monat = DateFormat('MMM', 'de_DE').format(datum).replaceAll('.', '');
+  final uhrzeit = DateFormat('HH:mm', 'de_DE').format(datum);
+  return '${datum.day}. $monat · $uhrzeit';
+}
 
 /// Der Buch-Bildschirm.
 ///
 /// Gibt beim Schließen über „Bearbeiten“ die id der angezeigten Seite zurück
 /// (sonst `null`).
 class BuchBildschirm extends StatefulWidget {
-  const BuchBildschirm({super.key, required this.datenbank});
+  const BuchBildschirm({super.key, required this.datenbank, this.werkstatt});
 
   /// Die Datenbank, aus der die Einträge gelesen werden.
   final GedankengutDatenbank datenbank;
+
+  /// Die Buch-Werkstatt – nur dafür, ob „Wird geschrieben …“ gezeigt wird.
+  /// `null` (z. B. in Tests ohne Buch-Helfer) = nie anzeigen.
+  final BuchWerkstatt? werkstatt;
 
   /// Schalter: Blocksatz (`true`) oder linksbündig (`false`).
   ///
@@ -87,6 +110,10 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
 
   /// Index der gerade angezeigten Seite (0 = Seite 1).
   int _aktuelleSeite = 0;
+
+  /// `true` = Rohfassung statt Buch-Fassung zeigen (Umschalter in der
+  /// Fußzeile). Gilt für alle Seiten, solange das Buch offen ist.
+  bool _rohAnsicht = false;
 
   @override
   void initState() {
@@ -363,22 +390,17 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
                           ),
                           const SizedBox(height: 18),
                           const Ornament(),
-                          const SizedBox(height: 22),
-                          // Der Text mit leuchtender Initiale: die
-                          // Buch-Fassung, falls vorhanden – sonst die
-                          // Rohfassung. (`??` = „falls links null ist,
-                          // nimm das Rechte“.)
-                          InitialenText(
-                            text: eintrag.buchFassung ?? eintrag.inhalt,
-                            textStil: GedankengutSchriften.fliesstext,
-                            initialenStil: GedankengutSchriften.initiale,
-                            blocksatz: BuchBildschirm.blocksatz,
-                          ),
+                          ..._seitenText(eintrag),
                         ],
                       ),
                     ),
                   ),
-                  _fusszeile(datum, seitenzahl),
+                  _fusszeile(
+                    datum,
+                    seitenzahl,
+                    // Umschalter nur, wenn es eine aktuelle Buch-Fassung gibt.
+                    umschalter: _hatAktuelleBuchFassung(eintrag),
+                  ),
                 ],
               ),
             ),
@@ -388,10 +410,162 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
     );
   }
 
-  /// Fußzeile einer Seite: Datum · Seitenzahl · Uhrzeit.
-  Widget _fusszeile(DateTime datum, int seitenzahl) {
+  // ---------------------------------------------------------------------------
+  // SEITENTEXT (4d-3)
+  // ---------------------------------------------------------------------------
+
+  /// Hat der Eintrag eine Buch-Fassung, die zum aktuellen Rohtext passt?
+  static bool _hatAktuelleBuchFassung(Eintrag eintrag) =>
+      eintrag.buchFassung != null &&
+      !GedankengutDatenbank.buchFassungVeraltet(eintrag);
+
+  /// Der Text unter dem Ornament – je nach Lage:
+  ///   1. aktuelle Buch-Fassung, Buch-Ansicht → Buchtext (+ Hinweis),
+  ///   2. aktuelle Buch-Fassung, Roh-Ansicht → Rohtext ohne Initiale,
+  ///   3. keine/veraltete Buch-Fassung → Rohtext mit Initiale, darüber
+  ///      „Wird geschrieben …“ (falls die Werkstatt daran arbeiten kann).
+  List<Widget> _seitenText(Eintrag eintrag) {
+    if (_hatAktuelleBuchFassung(eintrag)) {
+      if (_rohAnsicht) {
+        return [
+          const SizedBox(height: 22),
+          Text(
+            eintrag.inhalt.trim(),
+            style: GedankengutSchriften.fliesstext.copyWith(
+              color: GedankengutFarben.textRoh,
+            ),
+          ),
+        ];
+      }
+      return [
+        const SizedBox(height: 22),
+        ..._buchText(eintrag.buchFassung!),
+        if (eintrag.buchHinweis case final hinweis?) _hinweis(hinweis),
+      ];
+    }
+    return [
+      _wirdGeschrieben(),
+      InitialenText(
+        text: eintrag.inhalt,
+        textStil: GedankengutSchriften.fliesstext,
+        initialenStil: GedankengutSchriften.initiale,
+        blocksatz: BuchBildschirm.blocksatz,
+      ),
+    ];
+  }
+
+  /// Die Buch-Fassung: der erste Abschnitt mit leuchtender Initiale, jeder
+  /// weitere nach einem Szenenwechsel-Ornament (Sternenstaub).
+  List<Widget> _buchText(String buchFassung) {
+    final abschnitte = buchAbschnitte(buchFassung);
+    final ausrichtung = BuchBildschirm.blocksatz
+        ? TextAlign.justify
+        : TextAlign.start;
+    return [
+      for (final (i, abschnitt) in abschnitte.indexed) ...[
+        if (i == 0)
+          InitialenText(
+            text: abschnitt,
+            textStil: GedankengutSchriften.fliesstext,
+            initialenStil: GedankengutSchriften.initiale,
+            blocksatz: BuchBildschirm.blocksatz,
+          )
+        else ...[
+          const SzenenOrnament(),
+          Text(
+            abschnitt,
+            style: GedankengutSchriften.fliesstext,
+            textAlign: ausrichtung,
+          ),
+        ],
+      ],
+    ];
+  }
+
+  /// Der Hinweis des Buch-Helfers (z. B. was weggelassen wurde): klein,
+  /// kursiv, gedämpft, mit einem leuchtenden Punkt davor (Entwurf P3).
+  Widget _hinweis(String hinweis) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 7),
+            child: Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: GedankengutFarben.ultramarinMittel,
+                boxShadow: GedankengutFarben.flaechenLeuchten(
+                  GedankengutFarben.ultramarin,
+                  radius: 6,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              hinweis,
+              style: GedankengutSchriften.playfairStil(
+                groesse: 13,
+                kursiv: true,
+                zeilenhoehe: 1.5,
+                farbe: GedankengutFarben.gedaempft,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// „Wird geschrieben …“ mit pulsierendem Punkt (Entwurf R1) – nur, wenn die
+  /// Werkstatt den Eintrag auch wirklich schreiben kann (Buch-Helfer
+  /// eingerichtet, Schlüssel richtig). Sonst nur der übliche Abstand.
+  Widget _wirdGeschrieben() {
+    final werkstatt = widget.werkstatt;
+    const nurAbstand = SizedBox(height: 22);
+    if (werkstatt == null) return nurAbstand;
+    return ValueListenableBuilder<String?>(
+      valueListenable: werkstatt.problem,
+      builder: (context, problem, _) {
+        if (problem == 'kein_zugang' || problem == 'nicht_angemeldet') {
+          return nurAbstand;
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 18),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const PulsPunkt(),
+              const SizedBox(width: 10),
+              Text(
+                'WIRD GESCHRIEBEN …',
+                style: GedankengutSchriften.beschriftungLeuchtend,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Fußzeile einer Seite.
+  ///
+  /// - Ohne [umschalter]: Datum · Seitenzahl · Uhrzeit.
+  /// - Mit [umschalter] (Entwurf Q3): „29. Nov · 22:41“ · Seitenzahl ·
+  ///   „ROH ⇄“ bzw. „BUCH ⇄“ zum Umschalten.
+  Widget _fusszeile(DateTime datum, int seitenzahl, {bool umschalter = false}) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(0, 16, 0, 22),
+      padding: EdgeInsets.fromLTRB(
+        0,
+        umschalter ? 4 : 16,
+        0,
+        umschalter ? 10 : 22,
+      ),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: GedankengutFarben.linie)),
       ),
@@ -399,7 +573,9 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
         children: [
           Expanded(
             child: Text(
-              DateFormat('d. MMMM y', 'de_DE').format(datum),
+              umschalter
+                  ? fusszeileKurz(datum)
+                  : DateFormat('d. MMMM y', 'de_DE').format(datum),
               style: GedankengutSchriften.fusszeile,
             ),
           ),
@@ -411,13 +587,43 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
             ),
           ),
           Expanded(
-            child: Text(
-              DateFormat('HH:mm', 'de_DE').format(datum),
-              style: GedankengutSchriften.fusszeile,
-              textAlign: TextAlign.end,
-            ),
+            child: umschalter
+                ? Align(
+                    alignment: Alignment.centerRight,
+                    child: _rohUmschalter(),
+                  )
+                : Text(
+                    DateFormat('HH:mm', 'de_DE').format(datum),
+                    style: GedankengutSchriften.fusszeile,
+                    textAlign: TextAlign.end,
+                  ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// „ROH ⇄“ / „BUCH ⇄“: schaltet zwischen Roh- und Buch-Fassung um.
+  /// 44 px hoch, damit er sich gut antippen lässt.
+  Widget _rohUmschalter() {
+    return Tooltip(
+      message: _rohAnsicht ? 'Buch-Fassung zeigen' : 'Rohfassung zeigen',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => setState(() => _rohAnsicht = !_rohAnsicht),
+        child: SizedBox(
+          height: 44,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 10),
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                _rohAnsicht ? 'BUCH ⇄' : 'ROH ⇄',
+                style: GedankengutSchriften.beschriftungLeuchtend,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -130,3 +130,155 @@ class Trennleuchtlinie extends StatelessWidget {
     );
   }
 }
+
+// -----------------------------------------------------------------------------
+// SZENENWECHSEL (4d-3, Entwurf P3 „Sternenstaub“)
+// -----------------------------------------------------------------------------
+
+/// Das Ornament für einen Szenenwechsel („⁂“) im Buchtext: drei kleine,
+/// funkelnde Sterne – der mittlere größer und heller (passend zum App-Icon).
+class SzenenOrnament extends StatelessWidget {
+  const SzenenOrnament({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // `Semantics` beschreibt das Ornament für Bildschirmleser.
+    return Semantics(
+      label: 'Szenenwechsel',
+      child: const Padding(
+        // Abstände wie im Entwurf: 26 px darüber, 24 px darunter.
+        padding: EdgeInsets.only(top: 26, bottom: 24),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _Stern(groesse: 8, farbe: GedankengutFarben.ultramarinHell),
+            SizedBox(width: 16),
+            _Stern(groesse: 12, farbe: GedankengutFarben.sternHell),
+            SizedBox(width: 16),
+            _Stern(groesse: 8, farbe: GedankengutFarben.ultramarinHell),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Ein vierzackiger Stern mit Ultramarin-Leuchten.
+class _Stern extends StatelessWidget {
+  const _Stern({required this.groesse, required this.farbe});
+
+  final double groesse;
+  final Color farbe;
+
+  @override
+  Widget build(BuildContext context) {
+    // `CustomPaint` lässt uns selbst zeichnen – mit dem `_SternMaler` unten.
+    return CustomPaint(size: Size.square(groesse), painter: _SternMaler(farbe));
+  }
+}
+
+/// Zeichnet den Stern: erst ein weichgezeichneter Schein, dann der Stern.
+class _SternMaler extends CustomPainter {
+  _SternMaler(this.farbe);
+
+  final Color farbe;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Die Form ist auf ein 10×10-Raster entworfen und wird auf [size] skaliert.
+    final s = size.width / 10;
+    final form = Path()
+      ..moveTo(5 * s, 0)
+      ..lineTo(6 * s, 4 * s)
+      ..lineTo(10 * s, 5 * s)
+      ..lineTo(6 * s, 6 * s)
+      ..lineTo(5 * s, 10 * s)
+      ..lineTo(4 * s, 6 * s)
+      ..lineTo(0, 5 * s)
+      ..lineTo(4 * s, 4 * s)
+      ..close();
+    // Leuchten: dieselbe Form in Ultramarin, weichgezeichnet (`MaskFilter.blur`).
+    canvas.drawPath(
+      form,
+      Paint()
+        ..color = GedankengutFarben.ultramarin.withValues(alpha: 0.95)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
+    );
+    canvas.drawPath(form, Paint()..color = farbe);
+  }
+
+  // Neu zeichnen nur, wenn sich die Farbe ändert.
+  @override
+  bool shouldRepaint(_SternMaler alt) => alt.farbe != farbe;
+}
+
+// -----------------------------------------------------------------------------
+// PULSIERENDER PUNKT (4d-3, Entwurf R1 „Wird geschrieben …“)
+// -----------------------------------------------------------------------------
+
+/// Ein kleiner Ultramarin-Punkt, der langsam auf- und abglimmt – zeigt an,
+/// dass gerade etwas entsteht.
+///
+/// NEU: `AnimationController` + `SingleTickerProviderStateMixin`
+///   Ein AnimationController zählt (hier immer wieder) von 0 bis 1 und zurück.
+///   Das „Mixin“ gibt ihm den Takt (einen „Ticker“, der zu jedem Bild tickt).
+///   Ist in den Bedienungshilfen „Animationen entfernen“ an, steht der Punkt still.
+class PulsPunkt extends StatefulWidget {
+  const PulsPunkt({super.key, this.groesse = 6});
+
+  final double groesse;
+
+  @override
+  State<PulsPunkt> createState() => _PulsPunktState();
+}
+
+class _PulsPunktState extends State<PulsPunkt> with SingleTickerProviderStateMixin {
+  // Eine Hälfte des Pulses dauert 0,9 s (ganzer Puls 1,8 s wie im Entwurf).
+  late final AnimationController _takt = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Bedienungshilfe „Animationen entfernen“ respektieren.
+    if (MediaQuery.of(context).disableAnimations) {
+      _takt.stop();
+      _takt.value = 1;
+    } else if (!_takt.isAnimating) {
+      _takt.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _takt.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // `AnimatedBuilder` baut nur den Punkt neu, wenn der Takt weiterzählt.
+    return AnimatedBuilder(
+      animation: _takt,
+      builder: (context, _) {
+        final t = Curves.easeInOut.transform(_takt.value);
+        return Container(
+          width: widget.groesse,
+          height: widget.groesse,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: GedankengutFarben.ultramarin.withValues(alpha: 0.45 + 0.55 * t),
+            boxShadow: [
+              BoxShadow(
+                color: GedankengutFarben.ultramarin.withValues(alpha: 0.6 + 0.4 * t),
+                blurRadius: 4 + 8 * t,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

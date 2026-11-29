@@ -91,6 +91,15 @@ abstract final class GedankengutFarben {
   /// Symbol- und Schriftfarbe in Magenta-Knöpfen.
   static const Color magentaSymbol = Color(0xFFE0B3FF);
 
+  // --- Buchseite (4d-3) ------------------------------------------------------
+
+  /// Rohfassung auf der Buchseite: etwas gedämpfter als der Buchtext, damit
+  /// man sofort sieht, dass dies NICHT die Buch-Fassung ist (Entwurf Q3).
+  static const Color textRoh = Color(0xFFC9D1F5);
+
+  /// Der mittlere, hellste Stern im Szenenwechsel-Ornament (Entwurf P3).
+  static const Color sternHell = Color(0xFFB3ACFF);
+
   // ---------------------------------------------------------------------------
   // HILFSFUNKTIONEN FÜR LEUCHTEFFEKTE
   // ---------------------------------------------------------------------------
