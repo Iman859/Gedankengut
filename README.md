@@ -26,8 +26,9 @@ Erkenntnisse aus der Psychologie, unter anderem:
 - [x] Schnelles, ablenkungsfreies Schreiben – komplett offline, Daten bleiben auf dem Gerät
 - [x] Automatisches Speichern und Übersicht aller Einträge
 - [x] Buch-Design mit Kapiteln (dunkelblau, lila, ruhig, im Stil eines Notizbuchs)
+- [x] Buch-Fassung mit KI: korrigiert, geordnet, mit Titel und Kapitel (das Original bleibt immer erhalten)
+- [x] Inhaltsverzeichnis, Seiten selbst einordnen, Kapitel umbenennen, zusammenlegen und löschen
 - [ ] Schreibmodi: freies Schreiben, Gefühle benennen, Gedanken-Check, Entscheidungen
-- [ ] Verschönern von Einträgen mit KI-Unterstützung (das Original bleibt immer erhalten)
 - [ ] Wochenrückblick und Export als Buch (PDF)
 - [ ] macOS-Version
 
@@ -41,13 +42,59 @@ Einträge in einer Übersicht (öffnen, weiterschreiben, löschen).
 Neon-Akzenten und Sternenhimmel, Schreibseite mit Fokus-Leuchten, Übersicht als
 Zeitstrahl, Buchansicht mit Kapiteln und 3D-Umblättern, eigenes App-Icon.
 
-🚧 **Als Nächstes: KI-Unterstützung** – aus den rohen Einträgen entsteht eine
-geordnete, korrigierte Buch-Fassung mit Titel- und Kapitelvorschlägen.
+✅ **Phase 4 – KI-Unterstützung abgeschlossen.** Aus jedem rohen Eintrag
+entsteht im Hintergrund eine korrigierte, geordnete Buch-Fassung mit Titel und
+Kapitel. Die Kapitel sind breite Lebensbereiche (etwa „Studium“ oder
+„Familie“). Im Buch lässt sich jederzeit zur Rohfassung umschalten. Über ein
+Inhaltsverzeichnis springt man direkt zu jeder Seite. Titel und Kapitel lassen
+sich selbst ändern, Kapitel umbenennen, zusammenlegen und löschen.
+
+🚧 **Als Nächstes: Phase 3 – Reflexion** – Schreibmodi wie „Gefühle benennen“
+oder „Gedanken-Check“.
 
 ## Technik
 
 - [Flutter](https://flutter.dev) (Programmiersprache Dart) – eine Codebasis für Android und macOS
+- Lokale Datenbank: SQLite über [Drift](https://drift.simonbinder.eu)
+- Buch-Helfer: kleines Python-Programm (nur Standardbibliothek), das
+  [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview) aufruft
+- Server: Linux-VM mit [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel)
+  für HTTPS, Kosten-Not-Aus als Cloud Run function
 - Der gesamte Code ist ausführlich auf Deutsch kommentiert
+
+## Buch-Fassung mit KI
+
+```
+ App ──HTTPS──▶ Buch-Helfer (eigener Server) ──▶ Claude (Anthropic)
+```
+
+- **Wann:** Die App schickt einen Eintrag, sobald du die Seite verlässt (neue
+  Seite, Übersicht oder App in den Hintergrund), und beim Start alles, was noch
+  fehlt oder veraltet ist. Immer einen Eintrag nach dem anderen, der älteste
+  zuerst. Ohne Netz versucht sie es später erneut.
+- **Was zurückkommt:** die Buch-Fassung, ein Titel, ein passendes Kapitel und
+  manchmal ein kurzer Hinweis (z. B. was bewusst weggelassen wurde). Die
+  Anweisungen an die KI stehen in [`helfer/prompt.txt`](helfer/prompt.txt).
+- **Deine Wahl gilt:** Titel und Kapitel vergibt die KI nur bei der ersten
+  Buch-Fassung. Was du danach selbst änderst, bleibt so.
+- **Privatsphäre:** Die Rohfassung bleibt unverändert auf dem Gerät. Der Text
+  geht nur an den eigenen Helfer und von dort an Claude. Der Helfer speichert
+  nichts, sein Protokoll enthält nie Inhalte. Adresse und Schlüssel des Helfers
+  liegen verschlüsselt auf dem Gerät (der Schlüssel dafür steckt im
+  Android-Keystore) und sind von der Android-Sicherung ausgenommen.
+- **Ohne Helfer** funktioniert die App wie bisher komplett offline, nur eben
+  ohne Buch-Fassung.
+
+Einrichten und betreiben:
+
+- [`helfer/LIESMICH.md`](helfer/LIESMICH.md) – Helfer, Schnittstelle,
+  Einrichtung auf dem Server (systemd, Tailscale Funnel)
+- [`server/kosten-notaus/LIESMICH.md`](server/kosten-notaus/LIESMICH.md) –
+  Kosten-Not-Aus: trennt die Abrechnung, sobald ein Budget überschritten ist
+  (Google Cloud kennt keine harte Kostengrenze)
+
+In der App trägst du Adresse und Schlüssel einmalig unter **Einträge → Zahnrad
+(Buch-Helfer)** ein. „Speichern & testen“ prüft die Verbindung.
 
 ## Selbst bauen
 
@@ -62,6 +109,10 @@ flutter run
 
 # Tests ausführen
 flutter test
+
+# Tests des Buch-Helfers und des Not-Aus (Python 3.11+, ohne echte KI-Aufrufe)
+python3 -m unittest discover -s helfer
+(cd server/kosten-notaus && python3 -m unittest test_notaus)
 ```
 
 ## App-Icon
