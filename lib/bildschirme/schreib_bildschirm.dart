@@ -55,7 +55,9 @@ import '../design/schriften.dart';
 import '../design/sternenhimmel.dart';
 import '../ki/buch_werkstatt.dart';
 import '../daten/gefuehle.dart';
+import '../daten/schreibmodi.dart';
 import '../design/mond.dart';
+import 'modus_schreibfeld.dart';
 // Das Blatt „Wie fühlst du dich?“ (Phase 3a).
 import 'gefuehl_blatt.dart';
 // Die Übersicht aller Einträge (wird über den Buch-Knopf oben links geöffnet).
@@ -174,6 +176,15 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
   int? _stimmung;
   List<String> _gefuehle = const [];
 
+  /// Schreibmodus mit Leitfragen (Phase 3b) – `null` = freies Schreiben.
+  /// Der Rohtext entsteht daraus mit `modusText` und steht wie gewohnt im
+  /// `_textController` (der dann nur nicht angezeigt wird).
+  ModusStand? _modusStand;
+
+  /// Zählt hoch, wenn das Modus-Schreibfeld neu beginnen soll (neue Seite,
+  /// anderer Eintrag, Modus gestartet). Dient als `key`.
+  int _modusSchluessel = 0;
+
   // ---------------------------------------------------------------------------
   // LEBENSZYKLUS DES BILDSCHIRMS
   // ---------------------------------------------------------------------------
@@ -243,6 +254,9 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       _gespeicherterText = eintrag.inhalt;
       _stimmung = eintrag.stimmung;
       _gefuehle = GedankengutDatenbank.gefuehleVon(eintrag);
+      // Mit Leitfragen geschrieben? Dann wieder in Fragen zerlegen.
+      _modusStand = modusLesen(eintrag.inhalt);
+      _modusSchluessel++;
       // Text setzen UND den Cursor ans Ende stellen, damit du direkt
       // weiterschreiben kannst.
       _textController.value = TextEditingValue(
@@ -367,6 +381,8 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       _gespeicherterText = '';
       _stimmung = null;
       _gefuehle = const [];
+      _modusStand = null;
+      _modusSchluessel++;
       _textController.clear();
       _status = SpeicherStatus.keiner;
     });
@@ -401,6 +417,9 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       _stimmung = wahl.stimmung;
       _gefuehle = wahl.gefuehle;
     });
+    // Im Modus „Gefühle sortieren“ stehen die Gefühle auch im Rohtext.
+    final stand = _modusStand;
+    if (stand != null) _modusTextUebernehmen(stand);
     _speicherWarteschlange = _speicherWarteschlange.then((_) async {
       final id = _eintragId;
       if (id == null) return; // neue Seite: wird beim ersten Speichern mitgeschrieben
@@ -411,6 +430,35 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       );
     });
     await _speicherWarteschlange;
+  }
+
+  // ---------------------------------------------------------------------------
+  // SCHREIBMODI (Phase 3b)
+  // ---------------------------------------------------------------------------
+
+  /// „✦ Modus“: Blatt „Wie willst du schreiben?“ öffnen und den gewählten
+  /// Modus starten. Nur auf einer leeren Seite möglich.
+  Future<void> _modusWaehlen() async {
+    final modus = await schreibmodusWaehlen(context);
+    if (modus == null || !mounted || _textController.text.isNotEmpty) return;
+    setState(() {
+      _modusStand = ModusStand.start(modus);
+      _modusSchluessel++;
+    });
+  }
+
+  /// Das Modus-Schreibfeld meldet einen neuen Stand.
+  void _beiModusAenderung(ModusStand stand) {
+    setState(() => _modusStand = stand);
+    _modusTextUebernehmen(stand);
+  }
+
+  /// Macht aus dem Stand Rohtext und speichert ihn (verzögert, wie beim Tippen).
+  void _modusTextUebernehmen(ModusStand stand) {
+    final text = modusText(stand, gefuehle: _gefuehle);
+    if (text == _textController.text) return;
+    _textController.text = text;
+    _beiTextAenderung(text);
   }
 
   Future<void> _eintraegeOeffnen() async {
@@ -508,8 +556,23 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
                   padding: EdgeInsets.fromLTRB(34, 0, 16, 0),
                   child: Trennleuchtlinie(),
                 ),
+                // Phase 3b: im Modus die Leiste „✦ GEDANKEN-CHECK · 4 / 7“,
+                // sonst auf einer leeren Seite der Knopf „✦ MODUS“.
+                if (_modusStand case final stand?) ModusLeiste(stand: stand) else _modusKnopf(),
                 // `Expanded` lässt das Schreibfeld den freien Platz füllen.
-                Expanded(child: _schreibfeld()),
+                Expanded(
+                  child: switch (_modusStand) {
+                    final stand? => ModusSchreibfeld(
+                      key: ValueKey(_modusSchluessel),
+                      start: stand,
+                      stimmung: _stimmung,
+                      gefuehle: _gefuehle,
+                      beiAenderung: _beiModusAenderung,
+                      beiGefuehlWaehlen: _gefuehlWaehlen,
+                    ),
+                    null => _schreibfeld(),
+                  },
+                ),
                 _fusszeile(),
               ],
             ),
@@ -562,6 +625,53 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
           ),
         ],
       ),
+    );
+  }
+
+  /// „✦ MODUS“ unter der Leuchtlinie (Entwurf Z1) – nur auf einer leeren
+  /// Seite. Sobald du tippst, klappt er weich weg (`AnimatedSize`), damit der
+  /// Text nicht springt.
+  Widget _modusKnopf() {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _textController,
+      builder: (context, wert, _) {
+        final zeigen = !_laedt && wert.text.isEmpty;
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          alignment: Alignment.topLeft,
+          child: !zeigen
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(34, 8, 26, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Semantics(
+                      button: true,
+                      label: 'Schreibmodus wählen',
+                      excludeSemantics: true,
+                      child: InkWell(
+                        onTap: _modusWaehlen,
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          height: 44,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Center(
+                              widthFactor: 1,
+                              child: Text(
+                                '${fragenZeichen}MODUS',
+                                style: GedankengutSchriften.beschriftungLeuchtend,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        );
+      },
     );
   }
 
@@ -623,7 +733,8 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
               child: ValueListenableBuilder<TextEditingValue>(
                 valueListenable: _textController,
                 builder: (context, wert, _) {
-                  final anzahl = woerterZaehlen(wert.text);
+                  // Im Modus zählen nur deine Antworten, nicht die Fragen.
+                  final anzahl = woerterZaehlen(ohneLeitfragen(wert.text));
                   // Leere Seite → keine Anzeige.
                   if (anzahl == 0) return const SizedBox.shrink();
                   return Text(

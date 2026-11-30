@@ -238,7 +238,7 @@ class _GefuehlBlattState extends State<GefuehlBlatt> {
             runSpacing: 8,
             children: [
               for (final wort in grundGefuehle[grund]!)
-                _WortChip(
+                WortChip(
                   wort: wort,
                   gewaehlt: _gewaehlt.contains(wort),
                   beiTipp: () => _feinTippen(grund, wort),
@@ -252,8 +252,8 @@ class _GefuehlBlattState extends State<GefuehlBlatt> {
 }
 
 /// Ein feineres Gefühlswort zum An-/Abwählen (38 px hoch, rund).
-class _WortChip extends StatelessWidget {
-  const _WortChip({required this.wort, required this.gewaehlt, required this.beiTipp});
+class WortChip extends StatelessWidget {
+  const WortChip({super.key, required this.wort, required this.gewaehlt, required this.beiTipp});
 
   final String wort;
   final bool gewaehlt;
