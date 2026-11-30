@@ -414,16 +414,29 @@ class HelferAnfrage(BaseHTTPRequestHandler):
     def log_message(self, format, *args):  # noqa: A002 (Name von http.server vorgegeben)
         """Das eingebaute Protokoll abschalten – wir schreiben unser eigenes."""
 
-    def _antworten(self, status: HTTPStatus, daten: dict) -> None:
-        rumpf = json.dumps(daten, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(rumpf)))
-        self.end_headers()
-        self.wfile.write(rumpf)
+    def _antworten(self, status: HTTPStatus, daten: dict) -> bool:
+        """Schickt die Antwort. `False`, wenn die App schon weg ist.
 
-    def _fehler_antworten(self, fehler: HelferFehler) -> None:
-        self._antworten(fehler.status, {
+        Hat die App die Verbindung getrennt (z. B. weil Android sie in den
+        Hintergrund geschickt hat), schlägt das Schreiben mit
+        `BrokenPipeError`/`ConnectionResetError` fehl. Das ist kein Fehler des
+        Helfers – die App fragt beim nächsten Start einfach erneut. Deshalb
+        nur eine ruhige Zeile im Protokoll statt einer langen Fehlermeldung.
+        """
+        rumpf = json.dumps(daten, ensure_ascii=False).encode("utf-8")
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(rumpf)))
+            self.end_headers()
+            self.wfile.write(rumpf)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+            return False
+        return True
+
+    def _fehler_antworten(self, fehler: HelferFehler) -> bool:
+        return self._antworten(fehler.status, {
             "fehler": fehler.code,
             "meldung": fehler.meldung,
             "wiederholen": fehler.wiederholen,
@@ -480,13 +493,15 @@ class HelferAnfrage(BaseHTTPRequestHandler):
             with self.schlange.platz():
                 antwort = buchfassung_erzeugen(inhalt, kapitel, self.einstellungen)
 
-            self._antworten(HTTPStatus.OK, antwort)
-            protokoll(f"POST /buchfassung → 200  {laenge} Zeichen  {time.monotonic() - start:.1f} s")
+            angekommen = self._antworten(HTTPStatus.OK, antwort)
+            protokoll(f"POST /buchfassung → 200  {laenge} Zeichen  {time.monotonic() - start:.1f} s"
+                      + ("" if angekommen else "  (App hatte die Verbindung schon getrennt)"))
 
         except HelferFehler as fehler:
-            self._fehler_antworten(fehler)
+            angekommen = self._fehler_antworten(fehler)
             protokoll(f"POST /buchfassung → {fehler.status.value} {fehler.code}  {laenge} Zeichen  "
-                      f"{time.monotonic() - start:.1f} s")
+                      f"{time.monotonic() - start:.1f} s"
+                      + ("" if angekommen else "  (App hatte die Verbindung schon getrennt)"))
         except Exception as fehler:  # unerwartet: nie Details nach außen geben
             protokoll(f"POST /buchfassung → 500 unerwartet ({fehler.__class__.__name__})")
             self._fehler_antworten(HelferFehler(HTTPStatus.INTERNAL_SERVER_ERROR, "intern",

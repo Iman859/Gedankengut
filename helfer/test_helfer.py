@@ -25,6 +25,7 @@ import tempfile
 import threading
 import time
 import unittest
+from http import HTTPStatus
 import urllib.error
 import urllib.request
 from contextlib import redirect_stdout
@@ -289,6 +290,35 @@ class ProtokollTests(HelferTestBasis):
         self.assertNotIn("GEHEIM", protokoll)
         self.assertNotIn("Geheimes Kapitel", protokoll)
         self.assertNotIn("Buch-Fassung", protokoll)   # auch die Antwort nicht
+
+
+class VerbindungGetrenntTests(unittest.TestCase):
+    """Die App trennt die Verbindung, bevor die Antwort fertig ist (z. B. weil
+    Android sie in den Hintergrund schickt): kein Absturz, kein Fehlerberg."""
+
+    def anfrage_objekt(self, wfile):
+        h = helfer.HelferAnfrage.__new__(helfer.HelferAnfrage)  # ohne echte Verbindung
+        h.request_version = "HTTP/1.1"
+        h.requestline = "POST /buchfassung HTTP/1.1"
+        h.command = "POST"
+        h.close_connection = False
+        h.wfile = wfile
+        return h
+
+    def test_app_schon_weg(self):
+        for fehler in (BrokenPipeError, ConnectionResetError):
+            class Getrennt:
+                def write(self, _daten, f=fehler):
+                    raise f()
+            h = self.anfrage_objekt(Getrennt())
+            self.assertFalse(h._antworten(HTTPStatus.OK, {"ok": True}))
+            self.assertTrue(h.close_connection)
+
+    def test_normal_angekommen(self):
+        puffer = io.BytesIO()
+        h = self.anfrage_objekt(puffer)
+        self.assertTrue(h._antworten(HTTPStatus.OK, {"ok": True}))
+        self.assertIn(b'{"ok": true}', puffer.getvalue())
 
 
 class EinstellungenTests(unittest.TestCase):
