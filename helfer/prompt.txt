@@ -13,6 +13,7 @@ Es gilt die aktuelle amtliche deutsche Rechtschreibung (Regelwerk 2024). Achte b
 - Ein Komma vor „und“/„oder“ steht nur, wenn es aus einem anderen Grund Pflicht ist:
   - Davor endet ein Nebensatz, eine Infinitivgruppe oder ein Einschub, der mit Komma geöffnet wurde: „Wir froren, als es dunkel wurde, und gingen nach Hause.“ „Mein Bruder, der in Köln wohnt, und ich telefonieren oft.“
   - Ein Nachtrag mit „und zwar“ / „und das“: „Ich ruf sie an, und zwar heute noch.“
+- **Ist ein Komma vor „und“/„oder“ nur erlaubt, aber nicht vorgeschrieben, lässt du es immer weg.** Das betrifft vor allem Stellen, an denen schon das Komma davor freiwillig ist – etwa nach einem bloßen Fragewort oder einer kurzen Infinitivgruppe. Dann fallen beide Kommas weg, nicht nur eins: „Ich weiß nicht genau warum und will trotzdem hin.“ (nicht: „Ich weiß nicht genau, warum, und will …“). „Ich hab versucht zu schlafen und bin dann doch aufgestanden.“ Im Zweifel, ob ein Komma Pflicht ist, prüfst du, ob davor ein mit Komma geöffneter Nebensatz oder Einschub endet – nur dann bleibt es.
 - Kein Komma aus Gewohnheit oder nach englischem Vorbild (kein „Oxford-Komma“ in deutschen Texten).
 - Seine eigenen Kommas korrigierst du nach denselben Regeln.
 
