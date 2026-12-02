@@ -27,6 +27,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../daten/datenbank.dart';
+import '../daten/schreibmodi.dart' show modusLesen, ohneLeitfragen;
 import '../ki/buch_werkstatt.dart';
 import '../design/farben.dart';
 import '../design/leuchtlinien.dart';
@@ -438,7 +439,8 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
           Text('BUCH-FASSUNG ENTSTEHT …', style: kleinLeuchtend),
         const SizedBox(height: 4),
         Text(
-          _vorschau(eintrag.inhalt),
+          // Bei Einträgen mit Leitfragen nur die Antworten (Entwurf AD3).
+          _vorschau(ohneLeitfragen(eintrag.inhalt)),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: GedankengutSchriften.playfairStil(
@@ -617,6 +619,13 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
                             letterSpacing: 1.6,
                           ),
                         ),
+                        // Mit Leitfragen geschrieben (Phase 3b, Entwurf
+                        // AD3): nur ein leuchtender Stern, ohne Modusnamen.
+                        if (modusLesen(eintrag.inhalt) != null)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: _LeitfragenStern(),
+                          ),
                       ],
                     ),
                   ),
@@ -627,6 +636,32 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Der Stern in der Datumsspalte einer Karte: Dieser Eintrag wurde mit
+/// Leitfragen geschrieben (Entwurf AD3).
+class _LeitfragenStern extends StatelessWidget {
+  const _LeitfragenStern();
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Mit Leitfragen geschrieben',
+      child: Text(
+        '✦',
+        style: GedankengutSchriften.bodoniStil(
+          groesse: 14,
+          farbe: const Color(0xFFA9A2FF),
+          leuchten: [
+            Shadow(
+              color: GedankengutFarben.ultramarin.withValues(alpha: 0.95),
+              blurRadius: 8,
+            ),
+          ],
         ),
       ),
     );

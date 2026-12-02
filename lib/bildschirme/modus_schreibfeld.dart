@@ -616,3 +616,74 @@ class LeuchtRegler extends StatelessWidget {
     );
   }
 }
+
+// =============================================================================
+// Roh-Ansicht im Buch (Entwurf AF1)
+// =============================================================================
+
+/// Ein mit Leitfragen geschriebener Eintrag in der Roh-Ansicht des Buchs
+/// („ROH ⇄“ – und solange die Buch-Fassung noch entsteht): die Fragen
+/// leuchtend-kursiv wie beim Schreiben, übersprungene Fragen blass, darunter
+/// deine Antworten. Körperstellen und Stärke stehen als kleine Zeilen dabei.
+///
+/// Die Zeile „Gefühle: …“ fehlt hier bewusst – die Gefühle stehen schon in
+/// der Gefühlszeile unter dem Titel.
+class ModusRohText extends StatelessWidget {
+  const ModusRohText({
+    super.key,
+    required this.stand,
+    required this.textStil,
+    this.gefuehleGewaehlt = false,
+  });
+
+  final ModusStand stand;
+
+  /// Stil der Antworten (wie der übrige Rohtext auf der Buchseite).
+  final TextStyle textStil;
+
+  /// Wurden Gefühle aus dem Gefühlsrad gewählt? Dann gilt die Gefühle-Frage
+  /// als beantwortet, auch wenn darunter kein eigener Text steht.
+  final bool gefuehleGewaehlt;
+
+  @override
+  Widget build(BuildContext context) {
+    final klein = GedankengutSchriften.beschriftung.copyWith(fontSize: 9.5, letterSpacing: 1.7);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < stand.antworten.length; i++)
+          ..._frage(i, klein),
+      ],
+    );
+  }
+
+  List<Widget> _frage(int i, TextStyle klein) {
+    final frage = stand.modus.fragen[i];
+    final a = stand.antworten[i];
+    final beantwortet = !a.istLeer || (frage.art == FragenArt.gefuehle && gefuehleGewaehlt);
+    return [
+      Padding(
+        padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
+        child: Text(
+          '$fragenZeichen${frage.text}',
+          style: (beantwortet ? _frageStil : _frageBlassStil).copyWith(fontSize: 14),
+        ),
+      ),
+      if (a.koerper.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text('Im Körper · ${a.koerper.join(', ')}'.toUpperCase(), style: klein),
+        ),
+      if (a.text.trim().isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(a.text, style: textStil),
+        ),
+      if (a.staerke case final s?)
+        Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text('Stärke $s / 100'.toUpperCase(), style: klein),
+        ),
+    ];
+  }
+}

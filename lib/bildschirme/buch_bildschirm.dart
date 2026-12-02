@@ -64,6 +64,9 @@ import 'inhalt_bildschirm.dart';
 import 'seite_einordnen.dart';
 // Gefühlszeile unter dem Titel (Phase 3a).
 import 'gefuehl_blatt.dart' show GefuehlAnzeige;
+// Roh-Ansicht von Einträgen mit Leitfragen (Phase 3b, Entwurf AF1).
+import '../daten/schreibmodi.dart' show modusLesen;
+import 'modus_schreibfeld.dart' show ModusRohText;
 
 /// Datum und Uhrzeit kurz für die Fußzeile mit Umschalter (Entwurf Q3),
 /// z. B. „29. Nov · 22:41“ (Monatsabkürzung ohne Punkt).
@@ -599,17 +602,28 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
   ///   2. aktuelle Buch-Fassung, Roh-Ansicht → Rohtext ohne Initiale,
   ///   3. keine/veraltete Buch-Fassung → Rohtext mit Initiale, darüber
   ///      „Wird geschrieben …“ (falls die Werkstatt daran arbeiten kann).
+  ///
+  /// Wurde der Eintrag mit Leitfragen geschrieben (Phase 3b), zeigen 2. und 3.
+  /// statt des reinen Rohtexts Fragen und Antworten (Entwurf AF1, ohne
+  /// Initiale).
   List<Widget> _seitenText(Eintrag eintrag) {
+    final modus = modusLesen(eintrag.inhalt);
+    Widget modusText(TextStyle stil) => ModusRohText(
+          stand: modus!,
+          textStil: stil,
+          gefuehleGewaehlt: GedankengutDatenbank.gefuehleVon(eintrag).isNotEmpty,
+        );
     if (_hatAktuelleBuchFassung(eintrag)) {
       if (_rohAnsicht) {
+        final rohStil = GedankengutSchriften.fliesstext.copyWith(
+          color: GedankengutFarben.textRoh,
+        );
         return [
           const SizedBox(height: 22),
-          Text(
-            eintrag.inhalt.trim(),
-            style: GedankengutSchriften.fliesstext.copyWith(
-              color: GedankengutFarben.textRoh,
-            ),
-          ),
+          if (modus != null)
+            modusText(rohStil)
+          else
+            Text(eintrag.inhalt.trim(), style: rohStil),
         ];
       }
       return [
@@ -620,12 +634,15 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
     }
     return [
       _wirdGeschrieben(),
-      InitialenText(
-        text: eintrag.inhalt,
-        textStil: GedankengutSchriften.fliesstext,
-        initialenStil: GedankengutSchriften.initiale,
-        blocksatz: BuchBildschirm.blocksatz,
-      ),
+      if (modus != null)
+        modusText(GedankengutSchriften.fliesstext)
+      else
+        InitialenText(
+          text: eintrag.inhalt,
+          textStil: GedankengutSchriften.fliesstext,
+          initialenStil: GedankengutSchriften.initiale,
+          blocksatz: BuchBildschirm.blocksatz,
+        ),
     ];
   }
 

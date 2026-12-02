@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:gedankengut/bildschirme/buch_bildschirm.dart';
+import 'package:gedankengut/bildschirme/modus_schreibfeld.dart' show ModusRohText;
 import 'package:gedankengut/daten/datenbank.dart';
 import 'package:gedankengut/daten/schreibmodi.dart';
 import 'package:gedankengut/main.dart';
@@ -259,6 +261,94 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('2 / 7'), findsNothing);
       expect(find.bySemanticsLabel('Schreibmodus wählen'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('Übersicht und Buch (Entwurf AD3 + AF1)', () {
+    late GedankengutDatenbank db;
+    late DateTime jetzt;
+    const modusInhalt = '✦ Was ist passiert?\nreferat morgen\n\n✦ Was ging dir durch den Kopf?\n\n'
+        '✦ Was fühlst du dabei?\nnervös\nStärke: 70 von 100';
+
+    setUpAll(() async {
+      await initializeDateFormatting('de_DE');
+    });
+
+    setUp(() {
+      jetzt = DateTime(2026, 11, 30, 21, 40);
+      db = GedankengutDatenbank(
+        verbindung: DatabaseConnection(NativeDatabase.memory(), closeStreamsSynchronously: true),
+        uhr: () => jetzt,
+      );
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    Future<void> buchZeigen(WidgetTester tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpWidget(MaterialApp(home: BuchBildschirm(datenbank: db)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Karte: Vorschau nur aus Antworten, Stern nur bei Leitfragen', (tester) async {
+      await db.eintragSpeichern(inhalt: modusInhalt);
+      jetzt = jetzt.add(const Duration(days: 1));
+      await db.eintragSpeichern(inhalt: 'ganz frei geschrieben');
+      jetzt = jetzt.add(const Duration(days: 1)); // nicht mehr weiterschreiben
+      tester.view.physicalSize = const Size(1170, 4800);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(GedankengutApp(datenbank: db));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Einträge'));
+      await tester.pumpAndSettle();
+      expect(find.text('referat morgen nervös'), findsOneWidget);
+      expect(find.textContaining('Was ist passiert'), findsNothing);
+      expect(find.textContaining('Stärke'), findsNothing);
+      expect(find.text('ganz frei geschrieben'), findsOneWidget);
+      expect(find.byTooltip('Mit Leitfragen geschrieben'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Buch ohne Buch-Fassung: Fragen und Antworten statt Rohtext', (tester) async {
+      await db.eintragSpeichern(inhalt: modusInhalt);
+      await buchZeigen(tester);
+      expect(find.byType(ModusRohText), findsOneWidget);
+      expect(find.text('✦ Was ist passiert?'), findsOneWidget);
+      expect(find.text('referat morgen'), findsOneWidget);
+      expect(find.text('STÄRKE 70 / 100'), findsOneWidget);
+      expect(find.textContaining('Stärke: 70'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('ROH ⇄: Fragen leuchtend, übersprungene blass; Buch-Fassung ohne Modus', (tester) async {
+      final id = (await db.eintragSpeichern(inhalt: modusInhalt))!;
+      await db.buchErgebnisUebernehmen(
+        id: id,
+        gesendeterInhalt: modusInhalt,
+        buchFassung: 'Morgen ist das Referat. Ich bin nervös, Stärke 70 von 100.',
+        hinweis: '',
+        titel: 'Das Referat',
+        kapitelName: 'Studium',
+      );
+      await buchZeigen(tester);
+      // AE3: Die Buchseite zeigt keinen Modus.
+      expect(find.byType(ModusRohText), findsNothing);
+      expect(find.textContaining('Was ist passiert'), findsNothing);
+
+      await tester.tap(find.text('ROH ⇄'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ModusRohText), findsOneWidget);
+      Color? farbe(String text) => tester.widget<Text>(find.text(text)).style?.color;
+      expect(farbe('✦ Was ist passiert?'), const Color(0xFFA9A2FF));
+      expect(farbe('✦ Was ging dir durch den Kopf?'), const Color(0xFF4E5688));
+      expect(find.text('nervös'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   });
