@@ -110,6 +110,13 @@ class Eintraege extends Table {
   /// Gewählte Gefühle als JSON-Liste, z. B. `["Ruhig","erleichtert"]`
   /// (Grundgefühle groß, feinere Wörter klein). Leer = keine.
   TextColumn get gefuehle => text().nullable()();
+
+  // --- NEU in Datenbank-Version 5 (Phase 3c „Entscheidung“) ----------------
+
+  /// Wann der Rückblick auf eine Entscheidung fällig ist. Ab diesem Zeitpunkt
+  /// steht oben in der Übersicht die Karte „Rückblick fällig“. Leer = kein
+  /// Rückblick geplant (oder schon geschrieben).
+  DateTimeColumn get rueckblickAm => dateTime().nullable()();
 }
 
 // -----------------------------------------------------------------------------
@@ -184,12 +191,13 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
   ///       buchFassungAm in den Einträgen
   ///   3 = + buchHinweis in den Einträgen (Hinweis des Buch-Helfers)
   ///   4 = + stimmung / gefuehle in den Einträgen (Phase 3a)
+  ///   5 = + rueckblickAm in den Einträgen (Phase 3c)
   ///
   /// Bei jeder Änderung am Aufbau wird diese Zahl erhöht und unten in
   /// [migration] beschrieben, wie eine ältere Datenbank umgebaut wird –
   /// damit deine bisherigen Einträge beim Update erhalten bleiben.
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   /// Die „Migration“: beschreibt, wie die Datenbank angelegt bzw. von einer
   /// älteren Version auf die aktuelle umgebaut wird.
@@ -228,6 +236,11 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
           from3To4: (m, schema) async {
             await m.addColumn(schema.eintraege, schema.eintraege.stimmung);
             await m.addColumn(schema.eintraege, schema.eintraege.gefuehle);
+          },
+          // Version 4 → 5: eine neue, optionale Spalte für das Datum des
+          // Rückblicks. Bestehende Einträge bleiben unverändert (Feld leer).
+          from4To5: (m, schema) async {
+            await m.addColumn(schema.eintraege, schema.eintraege.rueckblickAm);
           },
         ),
         beforeOpen: (details) async {
@@ -442,6 +455,18 @@ class GedankengutDatenbank extends _$GedankengutDatenbank {
       ),
     );
   }
+
+  /// Entscheidung (Phase 3c): setzt oder löscht (`null`) das Datum des
+  /// Rückblicks. Ändert weder die Rohfassung noch `geaendertAm` – die
+  /// Buch-Fassung bleibt also aktuell.
+  Future<void> rueckblickSetzen(int id, DateTime? wann) async {
+    await (update(eintraege)..where((t) => t.id.equals(id))).write(
+      EintraegeCompanion(rueckblickAm: Value(wann)),
+    );
+  }
+
+  /// Die aktuelle Uhrzeit dieser Datenbank (in Tests vorspulbar).
+  DateTime get jetzt => _uhr();
 
   /// Liest die Gefühle eines Eintrags als Liste (leer, wenn keine oder die
   /// gespeicherten Daten unlesbar sind – dann geht nichts kaputt).

@@ -298,10 +298,89 @@ i1.GeneratedColumn<String> _column_11(String aliasedName) =>
       type: i1.DriftSqlType.string,
       $customConstraints: 'NULL',
     );
+
+final class Schema5 extends i0.VersionedSchema {
+  Schema5({required super.database}) : super(version: 5);
+  @override
+  late final List<i1.DatabaseSchemaEntity> entities = [kapitel, eintraege];
+  late final Shape0 kapitel = Shape0(
+    source: i0.VersionedTable(
+      entityName: 'kapitel',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: [],
+      columns: [_column_0, _column_1, _column_2],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape4 eintraege = Shape4(
+    source: i0.VersionedTable(
+      entityName: 'eintraege',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: [],
+      columns: [
+        _column_0,
+        _column_3,
+        _column_2,
+        _column_4,
+        _column_5,
+        _column_6,
+        _column_7,
+        _column_8,
+        _column_9,
+        _column_10,
+        _column_11,
+        _column_12,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+}
+
+class Shape4 extends i0.VersionedTable {
+  Shape4({required super.source, required super.alias}) : super.aliased();
+  i1.GeneratedColumn<int> get id =>
+      columnsByName['id']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<String> get inhalt =>
+      columnsByName['inhalt']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get erstelltAm =>
+      columnsByName['erstellt_am']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<int> get geaendertAm =>
+      columnsByName['geaendert_am']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<String> get titel =>
+      columnsByName['titel']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get kapitelId =>
+      columnsByName['kapitel_id']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<String> get buchFassung =>
+      columnsByName['buch_fassung']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get buchFassungAm =>
+      columnsByName['buch_fassung_am']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<String> get buchHinweis =>
+      columnsByName['buch_hinweis']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get stimmung =>
+      columnsByName['stimmung']! as i1.GeneratedColumn<int>;
+  i1.GeneratedColumn<String> get gefuehle =>
+      columnsByName['gefuehle']! as i1.GeneratedColumn<String>;
+  i1.GeneratedColumn<int> get rueckblickAm =>
+      columnsByName['rueckblick_am']! as i1.GeneratedColumn<int>;
+}
+
+i1.GeneratedColumn<int> _column_12(String aliasedName) =>
+    i1.GeneratedColumn<int>(
+      'rueckblick_am',
+      aliasedName,
+      true,
+      type: i1.DriftSqlType.int,
+      $customConstraints: 'NULL',
+    );
 i0.MigrationStepWithVersion migrationSteps({
   required Future<void> Function(i1.Migrator m, Schema2 schema) from1To2,
   required Future<void> Function(i1.Migrator m, Schema3 schema) from2To3,
   required Future<void> Function(i1.Migrator m, Schema4 schema) from3To4,
+  required Future<void> Function(i1.Migrator m, Schema5 schema) from4To5,
 }) {
   return (currentVersion, database) async {
     switch (currentVersion) {
@@ -320,6 +399,11 @@ i0.MigrationStepWithVersion migrationSteps({
         final migrator = i1.Migrator(database, schema);
         await from3To4(migrator, schema);
         return 4;
+      case 4:
+        final schema = Schema5(database: database);
+        final migrator = i1.Migrator(database, schema);
+        await from4To5(migrator, schema);
+        return 5;
       default:
         throw ArgumentError.value('Unknown migration from $currentVersion');
     }
@@ -330,10 +414,12 @@ i1.OnUpgrade stepByStep({
   required Future<void> Function(i1.Migrator m, Schema2 schema) from1To2,
   required Future<void> Function(i1.Migrator m, Schema3 schema) from2To3,
   required Future<void> Function(i1.Migrator m, Schema4 schema) from3To4,
+  required Future<void> Function(i1.Migrator m, Schema5 schema) from4To5,
 }) => i0.VersionedSchema.stepByStepHelper(
   step: migrationSteps(
     from1To2: from1To2,
     from2To3: from2To3,
     from3To4: from3To4,
+    from4To5: from4To5,
   ),
 );

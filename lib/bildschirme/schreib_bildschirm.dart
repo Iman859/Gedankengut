@@ -185,6 +185,15 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
   /// anderer Eintrag, Modus gestartet). Dient als `key`.
   int _modusSchluessel = 0;
 
+  /// Entscheidung (Phase 3c): wann zurückgeschaut wird (`null` = nie). Auf
+  /// einer neuen Seite vorgemerkt und beim ersten Speichern mitgeschrieben.
+  DateTime? _rueckblickAm;
+
+  /// Rückblick (Phase 3c): Solange er geschrieben wird, zeigt das
+  /// Modus-Schreibfeld die Rückblick-Fragen; die Entscheidung ([haupt])
+  /// bleibt im Rohtext unverändert davor stehen.
+  ({String haupt, String datum, ModusStand damals, String? titel, DateTime kopfDatum})? _rueckblick;
+
   // ---------------------------------------------------------------------------
   // LEBENSZYKLUS DES BILDSCHIRMS
   // ---------------------------------------------------------------------------
@@ -247,15 +256,35 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
   /// Zeigt einen vorhandenen [eintrag] auf der Schreibseite an, sodass du
   /// darin weiterschreiben kannst. Wird beim Start (15-Minuten-Regel) und
   /// beim Öffnen eines Eintrags aus der Übersicht verwendet.
-  void _eintragAnzeigen(Eintrag eintrag) {
+  ///
+  /// [rueckblickStarten]: Die Entscheidung im Rückblick öffnen (über die
+  /// Karte „Rückblick fällig“). Hat ein Eintrag schon einen Rückblick, öffnet
+  /// er immer dort.
+  void _eintragAnzeigen(Eintrag eintrag, {bool rueckblickStarten = false}) {
     setState(() {
       _eintragId = eintrag.id;
       _datum = eintrag.erstelltAm;
       _gespeicherterText = eintrag.inhalt;
       _stimmung = eintrag.stimmung;
       _gefuehle = GedankengutDatenbank.gefuehleVon(eintrag);
+      _rueckblickAm = eintrag.rueckblickAm;
       // Mit Leitfragen geschrieben? Dann wieder in Fragen zerlegen.
-      _modusStand = modusLesen(eintrag.inhalt);
+      final stand = modusLesen(eintrag.inhalt);
+      final rueck = rueckblickLesen(eintrag.inhalt);
+      if (stand != null && stand.modus.id == entscheidung.id && (rueck != null || rueckblickStarten)) {
+        final jetzt = widget.datenbank.jetzt;
+        _rueckblick = (
+          haupt: rueckblickTrennen(eintrag.inhalt).haupt,
+          datum: rueck?.datum ?? DateFormat('d. MMMM', 'de_DE').format(jetzt),
+          damals: stand,
+          titel: eintrag.titel,
+          kopfDatum: rueck == null ? jetzt : eintrag.geaendertAm,
+        );
+        _modusStand = rueck?.stand ?? ModusStand.start(rueckblick);
+      } else {
+        _rueckblick = null;
+        _modusStand = stand;
+      }
       _modusSchluessel++;
       // Text setzen UND den Cursor ans Ende stellen, damit du direkt
       // weiterschreiben kannst.
@@ -347,6 +376,15 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
         gefuehle: _gefuehle,
       );
     }
+    // Neue Entscheidung: den vorgemerkten Rückblick mitspeichern.
+    if (warNeu && id != null && _modusStand?.modus.id == entscheidung.id && _rueckblick == null) {
+      await widget.datenbank.rueckblickSetzen(id, _rueckblickAm);
+    }
+    // Der Rückblick ist geschrieben → die Karte „Rückblick fällig“ verschwindet.
+    if (id != null && _rueckblick != null && _rueckblickAm != null && rueckblickLesen(text) != null) {
+      await widget.datenbank.rueckblickSetzen(id, null);
+      _rueckblickAm = null;
+    }
 
     _eintragId = id;
     _gespeicherterText = text;
@@ -383,6 +421,8 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
       _gefuehle = const [];
       _modusStand = null;
       _modusSchluessel++;
+      _rueckblick = null;
+      _rueckblickAm = null;
       _textController.clear();
       _status = SpeicherStatus.keiner;
     });
@@ -444,7 +484,23 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
     setState(() {
       _modusStand = ModusStand.start(modus);
       _modusSchluessel++;
+      _rueckblick = null;
+      // Entscheidung: ohne eigene Wahl in einem Monat zurückschauen.
+      _rueckblickAm = modus.id == entscheidung.id ? rueckblickTag(_datum, rueckblickStandard) : null;
     });
+  }
+
+  /// Rückblick-Knopf (Entwurf AH3b): neue Wahl übernehmen. Gibt es den
+  /// Eintrag schon, wird sofort gespeichert.
+  Future<void> _rueckblickWaehlen(RueckblickIn wahl) async {
+    final am = rueckblickTag(_datum, wahl);
+    setState(() => _rueckblickAm = am);
+    _speicherWarteschlange = _speicherWarteschlange.then((_) async {
+      final id = _eintragId;
+      if (id == null) return; // neue Seite: wird beim ersten Speichern mitgeschrieben
+      await widget.datenbank.rueckblickSetzen(id, am);
+    });
+    await _speicherWarteschlange;
   }
 
   /// Das Modus-Schreibfeld meldet einen neuen Stand.
@@ -455,7 +511,8 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
 
   /// Macht aus dem Stand Rohtext und speichert ihn (verzögert, wie beim Tippen).
   void _modusTextUebernehmen(ModusStand stand) {
-    final text = modusText(stand, gefuehle: _gefuehle);
+    final r = _rueckblick;
+    final text = r != null ? mitRueckblick(r.haupt, r.datum, stand) : modusText(stand, gefuehle: _gefuehle);
     if (text == _textController.text) return;
     _textController.text = text;
     _beiTextAenderung(text);
@@ -475,7 +532,7 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
     // `MaterialPageRoute` sorgt für die typische Übergangsanimation.
     // `<int>` = wir erwarten als Ergebnis eine Zahl (die id) – oder `null`,
     // wenn einfach mit dem Zurück-Pfeil geschlossen wurde.
-    final gewaehlteId = await Navigator.of(context).push<int>(
+    final gewaehlt = await Navigator.of(context).push<Object>(
       MaterialPageRoute(
         builder: (_) => EintraegeBildschirm(
           datenbank: widget.datenbank,
@@ -487,12 +544,18 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
     _seiteAktiv = true;
     _werkstattMelden(); // wieder auf der Schreibseite
 
-    // Fall 3: Ein Eintrag wurde angetippt → laden und anzeigen.
+    // Fall 3: Ein Eintrag wurde angetippt (id) oder ein Rückblick gestartet
+    // (Phase 3c) → laden und anzeigen.
+    final (gewaehlteId, rueckblickStarten) = switch (gewaehlt) {
+      final int id => (id, false),
+      RueckblickStarten(:final eintragId) => (eintragId, true),
+      _ => (null, false),
+    };
     if (gewaehlteId != null) {
       final eintrag = await widget.datenbank.eintragLaden(gewaehlteId);
       if (!mounted) return;
       if (eintrag != null) {
-        _eintragAnzeigen(eintrag);
+        _eintragAnzeigen(eintrag, rueckblickStarten: rueckblickStarten);
         _fokus.requestFocus();
         return;
       }
@@ -558,7 +621,17 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
                 ),
                 // Phase 3b: im Modus die Leiste „✦ GEDANKEN-CHECK · 4 / 7“,
                 // sonst auf einer leeren Seite der Knopf „✦ MODUS“.
-                if (_modusStand case final stand?) ModusLeiste(stand: stand) else _modusKnopf(),
+                if (_modusStand case final stand?)
+                  ModusLeiste(
+                    stand: stand,
+                    titel: _rueckblick?.titel,
+                    // Phase 3c (Entwurf AH3b): Rückblick-Knopf bei der Entscheidung.
+                    rechts: stand.modus.id == entscheidung.id
+                        ? RueckblickKnopf(von: _datum, am: _rueckblickAm, beiWahl: _rueckblickWaehlen)
+                        : null,
+                  )
+                else
+                  _modusKnopf(),
                 // `Expanded` lässt das Schreibfeld den freien Platz füllen.
                 Expanded(
                   child: switch (_modusStand) {
@@ -569,6 +642,7 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
                       gefuehle: _gefuehle,
                       beiAenderung: _beiModusAenderung,
                       beiGefuehlWaehlen: _gefuehlWaehlen,
+                      damals: _rueckblick?.damals,
                     ),
                     null => _schreibfeld(),
                   },
@@ -587,9 +661,11 @@ class _SchreibBildschirmState extends State<SchreibBildschirm> {
     // Datum auf Deutsch formatieren:
     //   oben klein „MITTWOCH · 22:41“ (EEEE = Wochentag, HH:mm = Uhrzeit),
     //   darunter groß „25. November“ (d = Tag, MMMM = Monat ausgeschrieben).
+    // Beim Rückblick (Phase 3c) steht oben der Tag des Rückblicks.
+    final angezeigt = _rueckblick?.kopfDatum ?? _datum;
     final wochentagUndZeit =
-        DateFormat('EEEE · HH:mm', 'de_DE').format(_datum).toUpperCase();
-    final datum = DateFormat('d. MMMM', 'de_DE').format(_datum);
+        DateFormat('EEEE · HH:mm', 'de_DE').format(angezeigt).toUpperCase();
+    final datum = DateFormat('d. MMMM', 'de_DE').format(angezeigt);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(34, 12, 16, 14),

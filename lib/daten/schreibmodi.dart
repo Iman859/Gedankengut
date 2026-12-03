@@ -33,6 +33,21 @@
 //   Buch-Helfer (Prompt v6) weiß, dass „✦“-Zeilen Fragen der App sind. Beim
 //   Wiederöffnen wird der Text mit [modusLesen] wieder in Fragen zerlegt.
 //
+// ENTSCHEIDUNG + RÜCKBLICK (Phase 3c):
+//   Der Modus „Entscheidung“ hält fest, was du VORHER weißt und erwartest
+//   (mit „Sicherheit: 65 %“). Wer das Ergebnis kennt, hält es hinterher für
+//   vorhersehbar (Rückschaufehler, Fischhoff 1975) – nur das Aufgeschriebene
+//   schützt davor. Später wird ein Rückblick an DENSELBEN Rohtext angehängt:
+//
+//       ✦ Wofür entscheidest du dich – oder was fehlt dir noch?
+//       ich nehm an
+//
+//       ↺ Rückblick · 2. Januar
+//       ✦ Was ist tatsächlich passiert?
+//       läuft gut
+//
+//   Wann der Rückblick fällig ist, steht in der Datenbank (`rueckblickAm`).
+//
 // Diese Datei enthält nur Daten und reine Funktionen (gut testbar).
 // =============================================================================
 
@@ -53,6 +68,9 @@ enum FragenArt {
 
   /// Gefühlsrad (dieselbe Wahl wie der Mond in der Fußzeile) + freier Text.
   gefuehle,
+
+  /// Freier Text + Regler „Wie sicher bist du?“ (0–100 %), Phase 3c.
+  sicherheit,
 }
 
 /// Eine Leitfrage.
@@ -112,8 +130,44 @@ const Schreibmodus gefuehleSortieren = Schreibmodus(
   ],
 );
 
+const Schreibmodus entscheidung = Schreibmodus(
+  id: 'entscheidung',
+  name: 'Entscheidung',
+  beschreibung: 'Eine Entscheidung durchdenken – und später prüfen',
+  fragen: [
+    Leitfrage('Was willst du entscheiden?'),
+    Leitfrage('Welche Möglichkeiten hast du – auch abwarten oder nichts tun?'),
+    Leitfrage('Was weißt du sicher und was weißt du nicht?'),
+    Leitfrage('Was erwartest du, was passiert – und warum?', FragenArt.sicherheit),
+    Leitfrage('Stell dir vor, es ist schiefgegangen: Woran lag es am ehesten?'),
+    Leitfrage('Was sagt dein Bauch?'),
+    Leitfrage('Wofür entscheidest du dich – oder was fehlt dir noch?'),
+  ],
+);
+
 /// Alle Modi in der Reihenfolge des Auswahlblatts.
-const List<Schreibmodus> schreibmodi = [gedankenCheck, gefuehleSortieren];
+const List<Schreibmodus> schreibmodi = [gedankenCheck, gefuehleSortieren, entscheidung];
+
+/// Die Fragen des Rückblicks auf eine Entscheidung (nicht im Auswahlblatt –
+/// er startet über die Karte „Rückblick fällig“).
+const Schreibmodus rueckblick = Schreibmodus(
+  id: 'rueckblick',
+  name: 'Rückblick',
+  beschreibung: 'Was aus einer Entscheidung geworden ist',
+  fragen: [
+    Leitfrage('Was ist tatsächlich passiert?'),
+    Leitfrage('Was weißt du heute, was du damals nicht wissen konntest?'),
+    Leitfrage('Lag es eher an deiner Entscheidung oder an Umständen und Zufall?'),
+    Leitfrage('Würdest du mit dem Wissen von damals wieder so entscheiden?'),
+  ],
+);
+
+/// Zu jeder Rückblick-Frage die Nummer (Index) der passenden Frage von
+/// damals (Entwurf AJ3b): Erwartung, Wissen, Befürchtung, Entscheidung.
+const List<int> rueckblickDamals = [3, 2, 4, 6];
+
+/// Anfang der Zeile, mit der ein Rückblick im Rohtext beginnt.
+const String rueckblickAnfang = '↺ Rückblick · ';
 
 /// Die Körperstellen für die Chips (Entwurf AC2).
 const List<String> koerperStellen = [
@@ -135,7 +189,8 @@ class Antwort {
 
   final String text;
 
-  /// 0–100 oder `null` (nicht angegeben). Nur bei Stärke-Fragen.
+  /// 0–100 oder `null` (nicht angegeben). Nur bei Stärke-Fragen (Stärke
+  /// des Gefühls) und Sicherheits-Fragen (Prozent).
   final int? staerke;
 
   /// Gewählte Körperstellen (Reihenfolge wie [koerperStellen]).
@@ -217,6 +272,7 @@ String modusText(ModusStand stand, {List<String> gefuehle = const []}) {
       if (a.staerke != null &&
           (frage.art == FragenArt.staerkeVorher || frage.art == FragenArt.staerkeNachher))
         'Stärke: ${a.staerke} von 100',
+      if (a.staerke != null && frage.art == FragenArt.sicherheit) 'Sicherheit: ${a.staerke} %',
     ];
     teile.add(['$fragenZeichen${frage.text}', ...zeilen].join('\n'));
   }
@@ -224,6 +280,7 @@ String modusText(ModusStand stand, {List<String> gefuehle = const []}) {
 }
 
 final RegExp _staerkeZeile = RegExp(r'^Stärke: (\d{1,3}) von 100$');
+final RegExp _sicherheitZeile = RegExp(r'^Sicherheit: (\d{1,3}) %$');
 const String _koerperAnfang = 'Im Körper: ';
 const String _gefuehleAnfang = 'Gefühle: ';
 
@@ -232,49 +289,124 @@ const String _gefuehleAnfang = 'Gefühle: ';
 ///
 /// Als Fragen zählen nur Zeilen, die GENAU einer Frage des Modus entsprechen
 /// und in der richtigen Reihenfolge kommen – eine „✦“-Zeile, die du selbst
-/// tippst, bleibt Teil deiner Antwort.
+/// tippst, bleibt Teil deiner Antwort. Ein angehängter Rückblick (ab der
+/// Zeile „↺ Rückblick · …“) gehört nicht dazu – siehe [rueckblickLesen].
 ModusStand? modusLesen(String text) {
+  final haupt = rueckblickTrennen(text).haupt;
   for (final modus in schreibmodi) {
-    if (!text.startsWith('$fragenZeichen${modus.fragen.first.text}')) continue;
-    final zeilen = text.split('\n');
-    final koerper = <int, List<String>>{};
-    final staerke = <int, int>{};
-    final texte = <int, List<String>>{};
-    var index = -1;
-    for (final zeile in zeilen) {
-      final naechste = index + 1;
-      if (naechste < modus.fragen.length && zeile == '$fragenZeichen${modus.fragen[naechste].text}') {
-        index = naechste;
-        texte[index] = [];
-        continue;
-      }
-      if (index < 0) break;
-      final art = modus.fragen[index].art;
-      final s = _staerkeZeile.firstMatch(zeile);
-      if (s != null && (art == FragenArt.staerkeVorher || art == FragenArt.staerkeNachher)) {
-        staerke[index] = int.parse(s.group(1)!).clamp(0, 100);
-      } else if (art == FragenArt.koerper && zeile.startsWith(_koerperAnfang) && texte[index]!.isEmpty) {
-        koerper[index] = [
-          for (final k in zeile.substring(_koerperAnfang.length).split(','))
-            if (k.trim().isNotEmpty) k.trim(),
-        ];
-      } else if (art == FragenArt.gefuehle && zeile.startsWith(_gefuehleAnfang) && texte[index]!.isEmpty) {
-        // Die Gefühle selbst stehen in der Datenbank (Phase 3a) – hier nur überspringen.
-      } else {
-        texte[index]!.add(zeile);
-      }
-    }
-    if (index < 0) return null;
-    return ModusStand(modus, [
-      for (var i = 0; i <= index; i++)
-        Antwort(
-          text: _ohneLeerzeilenAmRand(texte[i]!),
-          staerke: staerke[i],
-          koerper: koerper[i] ?? const [],
-        ),
-    ]);
+    final stand = _lesen(modus, haupt);
+    if (stand != null) return stand;
   }
   return null;
+}
+
+/// Ein an eine Entscheidung angehängter Rückblick.
+class RueckblickTeil {
+  const RueckblickTeil({required this.datum, required this.stand});
+
+  /// Wann er geschrieben wurde, wie im Rohtext (z. B. „2. Januar“).
+  final String datum;
+
+  /// Die Rückblick-Fragen mit Antworten.
+  final ModusStand stand;
+}
+
+/// Teilt einen Rohtext an der Zeile „↺ Rückblick · …“ – aber nur, wenn
+/// davor eine Entscheidung steht. Sonst ist alles [haupt].
+({String haupt, String? datum, String? rest}) rueckblickTrennen(String text) {
+  if (!text.startsWith('$fragenZeichen${entscheidung.fragen.first.text}')) {
+    return (haupt: text, datum: null, rest: null);
+  }
+  final zeilen = text.split('\n');
+  for (var i = 0; i < zeilen.length; i++) {
+    if (zeilen[i].startsWith(rueckblickAnfang)) {
+      final datum = zeilen[i].substring(rueckblickAnfang.length).trim();
+      if (datum.isEmpty) continue;
+      return (
+        haupt: zeilen.sublist(0, i).join('\n').trimRight(),
+        datum: datum,
+        rest: zeilen.sublist(i + 1).join('\n'),
+      );
+    }
+  }
+  return (haupt: text, datum: null, rest: null);
+}
+
+/// Liest den angehängten Rückblick einer Entscheidung – `null`, wenn es
+/// (noch) keinen gibt.
+RueckblickTeil? rueckblickLesen(String text) {
+  final teile = rueckblickTrennen(text);
+  if (teile.datum == null) return null;
+  final stand = _lesen(rueckblick, teile.rest!);
+  if (stand == null) return null;
+  return RueckblickTeil(datum: teile.datum!, stand: stand);
+}
+
+/// Setzt Entscheidung und Rückblick wieder zu einem Rohtext zusammen. Hat
+/// der Rückblick keinen Inhalt, bleibt der Text ohne Rückblick.
+String mitRueckblick(String haupt, String datum, ModusStand stand) {
+  final rueck = modusText(stand);
+  if (rueck.isEmpty) return haupt.trimRight();
+  return '${haupt.trimRight()}\n\n$rueckblickAnfang$datum\n$rueck';
+}
+
+/// Die passende Antwort von damals zu Rückblick-Frage [index] (Entwurf
+/// AJ3b) – `null`, wenn die Frage damals übersprungen wurde.
+String? damalsText(ModusStand damals, int index) {
+  final i = rueckblickDamals[index];
+  if (i >= damals.antworten.length) return null;
+  final a = damals.antworten[i];
+  final text = a.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final zitat = text.isEmpty ? null : '„$text“';
+  if (damals.modus.fragen[i].art == FragenArt.sicherheit && a.staerke != null) {
+    return [?zitat, '${a.staerke} % sicher'].join(' · ');
+  }
+  if (zitat == null) return null;
+  return index == 2 ? 'Befürchtet: $zitat' : zitat;
+}
+
+ModusStand? _lesen(Schreibmodus modus, String text) {
+  if (!text.startsWith('$fragenZeichen${modus.fragen.first.text}')) return null;
+  final zeilen = text.split('\n');
+  final koerper = <int, List<String>>{};
+  final staerke = <int, int>{};
+  final texte = <int, List<String>>{};
+  var index = -1;
+  for (final zeile in zeilen) {
+    final naechste = index + 1;
+    if (naechste < modus.fragen.length && zeile == '$fragenZeichen${modus.fragen[naechste].text}') {
+      index = naechste;
+      texte[index] = [];
+      continue;
+    }
+    if (index < 0) break;
+    final art = modus.fragen[index].art;
+    final s = _staerkeZeile.firstMatch(zeile);
+    final p = _sicherheitZeile.firstMatch(zeile);
+    if (s != null && (art == FragenArt.staerkeVorher || art == FragenArt.staerkeNachher)) {
+      staerke[index] = int.parse(s.group(1)!).clamp(0, 100);
+    } else if (p != null && art == FragenArt.sicherheit) {
+      staerke[index] = int.parse(p.group(1)!).clamp(0, 100);
+    } else if (art == FragenArt.koerper && zeile.startsWith(_koerperAnfang) && texte[index]!.isEmpty) {
+      koerper[index] = [
+        for (final k in zeile.substring(_koerperAnfang.length).split(','))
+          if (k.trim().isNotEmpty) k.trim(),
+      ];
+    } else if (art == FragenArt.gefuehle && zeile.startsWith(_gefuehleAnfang) && texte[index]!.isEmpty) {
+      // Die Gefühle selbst stehen in der Datenbank (Phase 3a) – hier nur überspringen.
+    } else {
+      texte[index]!.add(zeile);
+    }
+  }
+  if (index < 0) return null;
+  return ModusStand(modus, [
+    for (var i = 0; i <= index; i++)
+      Antwort(
+        text: _ohneLeerzeilenAmRand(texte[i]!),
+        staerke: staerke[i],
+        koerper: koerper[i] ?? const [],
+      ),
+  ]);
 }
 
 String _ohneLeerzeilenAmRand(List<String> zeilen) {
@@ -294,5 +426,60 @@ String _ohneLeerzeilenAmRand(List<String> zeilen) {
 String ohneLeitfragen(String text) {
   final stand = modusLesen(text);
   if (stand == null) return text;
-  return stand.antworten.map((a) => a.text).where((t) => t.trim().isNotEmpty).join('\n\n');
+  final rueck = rueckblickLesen(text);
+  return [...stand.antworten, ...?rueck?.stand.antworten]
+      .map((a) => a.text)
+      .where((t) => t.trim().isNotEmpty)
+      .join('\n\n');
+}
+
+// -----------------------------------------------------------------------------
+// Wann zurückschauen? (Entwurf AH3b)
+// -----------------------------------------------------------------------------
+
+/// Die Möglichkeiten im Menü „Rückblick“.
+enum RueckblickIn {
+  woche('In 1 Woche', 'in 1 Woche'),
+  monat('In 1 Monat', 'in 1 Monat'),
+  dreiMonate('In 3 Monaten', 'in 3 Monaten'),
+  keiner('Kein Rückblick', '');
+
+  const RueckblickIn(this.menue, this.knopf);
+
+  /// Text im Menü.
+  final String menue;
+
+  /// Text im Knopf („↺ Rückblick in 1 Monat“).
+  final String knopf;
+}
+
+/// Ohne eigene Wahl wird in einem Monat zurückgeschaut.
+const RueckblickIn rueckblickStandard = RueckblickIn.monat;
+
+/// Der Tag des Rückblicks (0:00 Uhr), gerechnet ab [von] – `null` bei „kein
+/// Rückblick“. Monate werden auf den letzten Tag gekürzt (31. Januar + 1
+/// Monat = 28./29. Februar).
+DateTime? rueckblickTag(DateTime von, RueckblickIn wahl) {
+  DateTime monate(int n) {
+    final ziel = DateTime(von.year, von.month + n);
+    final letzter = DateTime(ziel.year, ziel.month + 1, 0).day;
+    return DateTime(ziel.year, ziel.month, von.day > letzter ? letzter : von.day);
+  }
+
+  return switch (wahl) {
+    RueckblickIn.woche => DateTime(von.year, von.month, von.day + 7),
+    RueckblickIn.monat => monate(1),
+    RueckblickIn.dreiMonate => monate(3),
+    RueckblickIn.keiner => null,
+  };
+}
+
+/// Welche Wahl zu einem gespeicherten Datum passt – `null`, wenn keine (z. B.
+/// nach „Später“ verschoben).
+RueckblickIn? rueckblickWahlVon(DateTime von, DateTime? am) {
+  for (final wahl in RueckblickIn.values) {
+    final tag = rueckblickTag(von, wahl);
+    if (tag == am) return wahl;
+  }
+  return null;
 }

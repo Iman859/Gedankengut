@@ -65,8 +65,8 @@ import 'seite_einordnen.dart';
 // Gefühlszeile unter dem Titel (Phase 3a).
 import 'gefuehl_blatt.dart' show GefuehlAnzeige;
 // Roh-Ansicht von Einträgen mit Leitfragen (Phase 3b, Entwurf AF1).
-import '../daten/schreibmodi.dart' show modusLesen;
-import 'modus_schreibfeld.dart' show ModusRohText;
+import '../daten/schreibmodi.dart' show modusLesen, rueckblickLesen, rueckblickAnfang;
+import 'modus_schreibfeld.dart' show ModusRohText, rueckblickBeschriftung;
 
 /// Datum und Uhrzeit kurz für die Fußzeile mit Umschalter (Entwurf Q3),
 /// z. B. „29. Nov · 22:41“ (Monatsabkürzung ohne Punkt).
@@ -612,6 +612,7 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
           stand: modus!,
           textStil: stil,
           gefuehleGewaehlt: GedankengutDatenbank.gefuehleVon(eintrag).isNotEmpty,
+          rueckblickTeil: rueckblickLesen(eintrag.inhalt),
         );
     if (_hatAktuelleBuchFassung(eintrag)) {
       if (_rohAnsicht) {
@@ -664,14 +665,37 @@ class _BuchBildschirmState extends State<BuchBildschirm> {
           )
         else ...[
           const SzenenOrnament(),
-          Text(
-            abschnitt,
-            style: GedankengutSchriften.fliesstext,
-            textAlign: ausrichtung,
-          ),
+          // Rückblick auf eine Entscheidung (Phase 3c, Entwurf AK1): Der
+          // Abschnitt beginnt mit „↺ Rückblick · 2. Januar“ → als kleine
+          // Zeile in Magenta, darunter der Text.
+          if (_rueckblickKopf(abschnitt) case (final datum, final rest)) ...[
+            Text(
+              'RÜCKBLICK · $datum'.toUpperCase(),
+              textAlign: TextAlign.center,
+              style: rueckblickBeschriftung.copyWith(fontSize: 9.5, letterSpacing: 2.1),
+            ),
+            const SizedBox(height: 8),
+            Text(rest, style: GedankengutSchriften.fliesstext, textAlign: ausrichtung),
+          ] else
+            Text(
+              abschnitt,
+              style: GedankengutSchriften.fliesstext,
+              textAlign: ausrichtung,
+            ),
         ],
       ],
     ];
+  }
+
+  /// Beginnt [abschnitt] mit „↺ Rückblick · 2. Januar“? Dann (Datum, Rest).
+  static (String, String)? _rueckblickKopf(String abschnitt) {
+    if (!abschnitt.startsWith(rueckblickAnfang)) return null;
+    final umbruch = abschnitt.indexOf('\n');
+    if (umbruch < 0) return null;
+    final datum = abschnitt.substring(rueckblickAnfang.length, umbruch).trim();
+    final rest = abschnitt.substring(umbruch + 1).trim();
+    if (datum.isEmpty || rest.isEmpty) return null;
+    return (datum, rest);
   }
 
   /// Der Hinweis des Buch-Helfers (z. B. was weggelassen wurde): klein,

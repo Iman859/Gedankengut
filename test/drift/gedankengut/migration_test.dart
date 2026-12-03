@@ -33,6 +33,7 @@ import 'generated/schema_v1.dart' as v1;
 import 'generated/schema_v2.dart' as v2;
 import 'generated/schema_v3.dart' as v3;
 import 'generated/schema_v4.dart' as v4;
+import 'generated/schema_v5.dart' as v5;
 
 void main() {
   // Drift warnt sonst, weil in Tests mehrere Datenbanken gleichzeitig offen
@@ -248,6 +249,69 @@ void main() {
         expect(
           await neueDb.select(neueDb.kapitel).get(),
           [v4.KapitelData(id: 1, titel: 'Uni & Alltag', erstelltAm: montag)],
+        );
+      },
+    );
+  });
+
+  test('Version 4 → 5: alles bleibt erhalten, Rückblick ist leer', () async {
+    final montag =
+        DateTime(2026, 11, 30, 21, 0).millisecondsSinceEpoch ~/ 1000;
+    final kapitel = v4.KapitelData(id: 1, titel: 'Studium', erstelltAm: montag);
+    final alteEintraege = [
+      v4.EintraegeData(
+        id: 1,
+        inhalt: '✦ Was ist passiert?\nreferat',
+        erstelltAm: montag,
+        geaendertAm: montag,
+        titel: 'Das Referat',
+        kapitelId: 1,
+        buchFassung: 'Morgen ist das Referat.',
+        buchFassungAm: montag + 60,
+        buchHinweis: null,
+        stimmung: 2,
+        gefuehle: '["Ängstlich","nervös"]',
+      ),
+      v4.EintraegeData(
+        id: 2,
+        inhalt: 'roh zwei',
+        erstelltAm: montag + 3600,
+        geaendertAm: montag + 3600,
+      ),
+    ];
+    final erwartet = [
+      for (final alt in alteEintraege)
+        v5.EintraegeData(
+          id: alt.id,
+          inhalt: alt.inhalt,
+          erstelltAm: alt.erstelltAm,
+          geaendertAm: alt.geaendertAm,
+          titel: alt.titel,
+          kapitelId: alt.kapitelId,
+          buchFassung: alt.buchFassung,
+          buchFassungAm: alt.buchFassungAm,
+          buchHinweis: alt.buchHinweis,
+          stimmung: alt.stimmung,
+          gefuehle: alt.gefuehle,
+          rueckblickAm: null,
+        ),
+    ];
+
+    await pruefer.testWithDataIntegrity(
+      oldVersion: 4,
+      newVersion: 5,
+      createOld: v4.DatabaseAtV4.new,
+      createNew: v5.DatabaseAtV5.new,
+      openTestedDatabase: appDatenbank,
+      createItems: (stapel, alteDb) {
+        stapel.insertAll(alteDb.kapitel, [kapitel]);
+        stapel.insertAll(alteDb.eintraege, alteEintraege);
+      },
+      validateItems: (neueDb) async {
+        expect(await neueDb.select(neueDb.eintraege).get(), erwartet);
+        expect(
+          await neueDb.select(neueDb.kapitel).get(),
+          [v5.KapitelData(id: 1, titel: 'Studium', erstelltAm: montag)],
         );
       },
     );

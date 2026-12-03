@@ -27,7 +27,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../daten/datenbank.dart';
-import '../daten/schreibmodi.dart' show modusLesen, ohneLeitfragen;
+import '../daten/schreibmodi.dart';
 import '../ki/buch_werkstatt.dart';
 import '../design/farben.dart';
 import '../design/leuchtlinien.dart';
@@ -38,6 +38,7 @@ import '../design/schriften.dart';
 import 'buch_bildschirm.dart';
 // Gefühlszeile auf der Karte (Phase 3a).
 import 'gefuehl_blatt.dart' show GefuehlAnzeige;
+import 'modus_schreibfeld.dart' show rueckblickBeschriftung;
 // Verbindung zum Buch-Helfer (Zahnrad oben rechts).
 import 'helfer_bildschirm.dart';
 
@@ -95,6 +96,41 @@ String uebersichtUntertitel(List<Eintrag> eintraege) {
 
 /// Die Übersicht – ein StatefulWidget, weil sie sich ein paar Dinge merken
 /// muss (den Stream und frisch weggewischte Einträge, siehe unten).
+/// Ergebnis der Übersicht, wenn „Jetzt zurückschauen ›“ auf einer Karte
+/// „Rückblick fällig“ getippt wurde (Phase 3c): Die Schreibseite öffnet den
+/// Eintrag dann im Rückblick. (Ein einfaches Antippen einer Karte liefert wie
+/// bisher nur die id.)
+class RueckblickStarten {
+  const RueckblickStarten(this.eintragId);
+
+  final int eintragId;
+}
+
+/// Die Einträge, deren Rückblick fällig ist (Datum erreicht, Entscheidung
+/// ohne Rückblick), der älteste Termin zuerst.
+List<Eintrag> faelligeRueckblicke(List<Eintrag> eintraege, DateTime jetzt) {
+  final faellig = [
+    for (final e in eintraege)
+      if (e.rueckblickAm case final am? when !am.isAfter(jetzt))
+        if (modusLesen(e.inhalt)?.modus.id == entscheidung.id && rueckblickLesen(e.inhalt) == null) e,
+  ];
+  faellig.sort((a, b) => a.rueckblickAm!.compareTo(b.rueckblickAm!));
+  return faellig;
+}
+
+/// „Vor einem Monat“ usw. – wie lange eine Entscheidung her ist.
+String vorWieLange(DateTime damals, DateTime jetzt) {
+  final tage = DateTime(jetzt.year, jetzt.month, jetzt.day)
+      .difference(DateTime(damals.year, damals.month, damals.day))
+      .inDays;
+  if (tage <= 1) return tage == 1 ? 'Gestern' : 'Heute';
+  if (tage < 7) return 'Vor $tage Tagen';
+  if (tage < 14) return 'Vor einer Woche';
+  if (tage < 28) return 'Vor ${tage ~/ 7} Wochen';
+  final monate = (tage / 30.4).round();
+  return monate <= 1 ? 'Vor einem Monat' : 'Vor $monate Monaten';
+}
+
 class EintraegeBildschirm extends StatefulWidget {
   const EintraegeBildschirm({
     super.key,
@@ -360,7 +396,11 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
     final neuesteId = eintraege.first.id;
 
     // Wir bauen alle Zeilen der Liste der Reihe nach auf.
-    final zeilen = <Widget>[_titel(eintraege)];
+    final zeilen = <Widget>[
+      _titel(eintraege),
+      // Phase 3c (Entwurf AI1): fällige Rückblicke ganz oben.
+      for (final e in faelligeRueckblicke(eintraege, widget.datenbank.jetzt)) _rueckblickKarte(e),
+    ];
     for (final gruppe in monateGruppieren(eintraege)) {
       zeilen.add(_monatsUeberschrift(gruppe.monat));
       for (final eintrag in gruppe.eintraege) {
@@ -379,6 +419,104 @@ class _EintraegeBildschirmState extends State<EintraegeBildschirm> {
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: zeilen,
+    );
+  }
+
+  /// „↺ RÜCKBLICK FÄLLIG“ (Entwurf AI1): Titel, was du damals erwartet hast,
+  /// darunter „Später“ (eine Woche verschieben) und „Jetzt zurückschauen ›“.
+  Widget _rueckblickKarte(Eintrag eintrag) {
+    final damals = modusLesen(eintrag.inhalt)!;
+    final erwartung = damals.antworten.length > 3 ? damals.antworten[3] : null;
+    final erwartet = erwartung?.text.trim().replaceAll(RegExp(r'\s+'), ' ') ?? '';
+    final jetzt = widget.datenbank.jetzt;
+    final zeile = [
+      if (erwartet.isNotEmpty) '${vorWieLange(eintrag.erstelltAm, jetzt)} hast du erwartet: „$erwartet“',
+      if (erwartung?.staerke case final p?) '$p % sicher',
+    ].join(' · ');
+    final rundung = BorderRadius.circular(14);
+    final klein = GedankengutSchriften.beschriftung.copyWith(fontSize: 9.5, letterSpacing: 2.1);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(34, 8, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      decoration: BoxDecoration(
+        color: GedankengutFarben.papier,
+        borderRadius: rundung,
+        border: Border.all(color: GedankengutFarben.magenta.withValues(alpha: 0.7)),
+        boxShadow: GedankengutFarben.flaechenLeuchten(GedankengutFarben.magenta, radius: 22),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('↺ RÜCKBLICK FÄLLIG', style: rueckblickBeschriftung.copyWith(fontSize: 9.5, letterSpacing: 2.1)),
+          const SizedBox(height: 6),
+          Text(
+            eintrag.titel ?? 'Deine Entscheidung',
+            style: GedankengutSchriften.bodoniStil(groesse: 19, kursiv: true, zeilenhoehe: 1.2),
+          ),
+          if (zeile.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                zeile,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: GedankengutSchriften.playfairStil(
+                  groesse: 13.5,
+                  zeilenhoehe: 1.5,
+                  farbe: GedankengutFarben.textVorschau,
+                ),
+              ),
+            ),
+          Container(
+            margin: const EdgeInsets.only(top: 6),
+            decoration: const BoxDecoration(border: Border(top: BorderSide(color: GedankengutFarben.linie))),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Tooltip(
+                    message: 'In einer Woche wieder erinnern',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () {
+                        final in7 = DateTime(jetzt.year, jetzt.month, jetzt.day + 7);
+                        widget.datenbank.rueckblickSetzen(eintrag.id, in7);
+                      },
+                      child: SizedBox(
+                        height: 44,
+                        child: Center(
+                          widthFactor: 1,
+                          child: FittedBox(fit: BoxFit.scaleDown, child: Text('SPÄTER', style: klein)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => Navigator.of(context).pop(RueckblickStarten(eintrag.id)),
+                    child: SizedBox(
+                      height: 44,
+                      child: Center(
+                        widthFactor: 1,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'JETZT ZURÜCKSCHAUEN ›',
+                            style: klein.copyWith(color: GedankengutFarben.magentaSymbol),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
